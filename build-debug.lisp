@@ -1,0 +1,14 @@
+(declaim (optimize (speed 1) (debug 3) (safety 3) (space 1)))
+
+(require :asdf)
+(load "clint.asd")
+(asdf:load-system "clint/debug" :force t)
+
+(defun clint-debug-entry ()
+  (clint/debug:install-debug-runtime)
+  (sb-ext:exit :code (clint:main (clint::executable-arguments))))
+
+(sb-ext:save-lisp-and-die
+ "clint-debug.exe"
+ :toplevel #'clint-debug-entry
+ :executable t)

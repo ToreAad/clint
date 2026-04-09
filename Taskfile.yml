@@ -1,0 +1,44 @@
+version: "3"
+
+tasks:
+  run:
+    desc: Run the application entrypoint with qlot
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load run.lisp -- {{.CLI_ARGS}}"'
+
+  debug:
+    desc: Run the application entrypoint with debug policy and lazy Slynk startup
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load debug.lisp -- {{.CLI_ARGS}}"'
+
+  dev:
+    desc: Run the development entrypoint with qlot
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load dev.lisp"'
+
+  test:
+    desc: Run the unit test suite with qlot
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load test.lisp"'
+
+  build:
+    desc: Build the release executable with qlot
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load build.lisp"'
+
+  "build:release":
+    desc: Build the release executable with qlot
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load build.lisp"'
+
+  "build:debug":
+    desc: Build the debug executable with qlot
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load build-debug.lisp"'
