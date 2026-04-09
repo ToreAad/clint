@@ -1,0 +1,16 @@
+("quicklisp" .
+ (:class qlot/source/dist:source-dist
+  :initargs (:distribution "https://beta.quicklisp.org/dist/quicklisp.txt" :%version :latest)
+  :version "2026-01-01"))
+("fiveam" .
+ (:class qlot/source/ql:source-ql
+  :initargs (:%version :latest)
+  :version "ql-2026-01-01"))
+("eclector" .
+ (:class qlot/source/ql:source-ql
+  :initargs (:%version :latest)
+  :version "ql-2026-01-01"))
+("sly" .
+ (:class qlot/source/github:source-github
+  :initargs (:repos "joaotavora/sly" :ref nil :branch nil :tag nil)
+  :version "github-759c0ff8741ced8793257f2b7ed95a23e13e1407"))

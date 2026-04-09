@@ -11,3 +11,7 @@
 {"type":"link","ts":"2026-04-08T21:36:27.1094166Z","data":{"from_id":"FCE2HV","to_id":"ZZR364","type":"depends"}}
 {"type":"link","ts":"2026-04-08T21:36:27.1094166Z","data":{"from_id":"FCE2HV","to_id":"4LQIUY","type":"depends"}}
 {"type":"link","ts":"2026-04-08T21:36:27.1094166Z","data":{"from_id":"QC3Q7S","to_id":"FCE2HV","type":"depends"}}
+{"type":"claim","ts":"2026-04-09T20:56:40.554657Z","data":{"id":"CPBQUM","agent_id":"gpt-5-codex@codex","ts":"2026-04-09T20:56:40.554657Z"}}
+{"type":"state","ts":"2026-04-09T20:56:40.554657Z","data":{"id":"CPBQUM","state":"doing","ts":"2026-04-09T20:56:40.554657Z"}}
+{"type":"result","ts":"2026-04-09T21:07:55.5961259Z","data":{"task_id":"CPBQUM","summary":"Locked the v1 contract, added analyzer scaffolding, pinned Eclector, and added fixture-backed scaffold tests.","path":"docs\\analyzer-contract.md","sha256_at_attach":"3e45b5635ed194459bde57201ba481b25b09978835af82664e3781f1eb1a15e2","mtime_at_attach":"2026-04-09T20:59:19.3118881Z","git_commit_at_attach":"bc5ebe0e20f4a35591f8689282f34b6eeccd7519","ts":"2026-04-09T21:07:55.5961259Z"}}
+{"type":"state","ts":"2026-04-09T21:07:55.612991Z","data":{"id":"CPBQUM","state":"done","ts":"2026-04-09T21:07:55.612991Z"}}

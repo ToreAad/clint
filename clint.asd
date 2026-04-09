@@ -1,7 +1,14 @@
+(asdf:defsystem "clint/analyzer"
+  :version "0.1.0"
+  :serial t
+  :depends-on ("eclector" "eclector-concrete-syntax-tree")
+  :components ((:file "src/analyzer-package")
+               (:file "src/analyzer")))
+
 (asdf:defsystem "clint"
   :version "0.1.0"
   :serial t
-  :depends-on ()
+  :depends-on ("clint/analyzer")
   :in-order-to ((asdf:test-op (asdf:test-op "clint/tests")))
   :components ((:file "src/package")
                (:file "src/main")))

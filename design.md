@@ -313,7 +313,7 @@ The simplest supported invocation should accept one file path.
 Example behavior:
 
 ```text
-simplint path/to/file.lisp
+clint path/to/file.lisp
 ```
 
 The tool analyzes the file and emits diagnostics.
@@ -362,7 +362,7 @@ Optimized for editor and scripting integration.
 Example:
 
 ```text
-simplint --format json src/example.lisp
+clint --format json src/example.lisp
 ```
 
 The output should be a JSON array or newline-delimited JSON. Either is acceptable, but the choice must be documented and stable.
@@ -774,17 +774,18 @@ These are not required for the initial implementation.
 
 ---
 
-## 20. Open Questions
+## 20. Resolved First-Release Decisions
 
-The initial implementation should resolve these before coding is finalized.
+The initial implementation locks the following decisions before deeper analyzer work proceeds.
 
-1. Which concrete Lisp dialect and reader behavior will be treated as the initial target?
-2. What source parser strategy preserves precise line and column spans most reliably?
-3. Will JSON output be an array or newline-delimited objects?
-4. Should parse errors count as tool errors or diagnostics?
-5. Should some heuristic rules start disabled by default to reduce noise?
-6. How should macros and reader-conditionals be treated when structural analysis is ambiguous?
-7. What exact definition forms are considered function-like in the first release?
+1. The initial target is stock Common Lisp on SBCL, without promising equal support for other dialects or custom reader extensions.
+2. Parser and source-span work will use `eclector` plus `eclector-concrete-syntax-tree`.
+3. Machine-readable output will be a stable JSON array per invocation.
+4. Parse failures are diagnostics for the affected file, stop analysis for that file at the first failure, and do not prevent later multi-file work from continuing on other inputs.
+5. Noise-heavy heuristics outside the recommended MVP stay out of the first release instead of shipping as disabled-by-default rules.
+6. Macros and reader-conditionals are analyzed conservatively: only known built-in structural forms are interpreted structurally, and ambiguous forms are skipped.
+7. Function-like definitions in the first release are top-level `defun`, `defmacro`, and `defmethod`.
+8. The shipped CLI and executable name remains `clint`.
 
 ---
 
@@ -819,4 +820,3 @@ To keep the first implementation small and useful, the recommended minimum relea
   - `inline-call-chain`
 
 This provides immediate value without committing to broader stylistic analysis too early.
-

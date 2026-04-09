@@ -1,12 +1,16 @@
 # clint
 
-`clint` is a small Common Lisp application scaffold built with SBCL, ASDF, Qlot, and Task.
+`clint` is a Common Lisp analyzer scaffold built with SBCL, ASDF, Qlot, and Task.
+
+The first shipped CLI/binary name remains `clint`. The locked first-release analyzer contract lives in `docs/analyzer-contract.md`.
 
 ## Layout
 
 - `src/package.lisp`: package definition and exported entrypoints
-- `src/main.lisp`: application code
+- `src/main.lisp`: CLI scaffold entrypoint
+- `src/analyzer-package.lisp` and `src/analyzer.lisp`: analyzer package and single-file scaffold entrypoint
 - `src/debug-package.lisp` and `src/debug.lisp`: debug-profile Slynk support
+- `docs/analyzer-contract.md`: locked analyzer contract for downstream tasks
 - `clint.asd`: ASDF system definition
 - `tests/`: FiveAM test package and test cases
 - `run.lisp`: non-building runtime entrypoint
@@ -59,13 +63,15 @@ task run
 
 That runs `qlot exec sbcl --load run.lisp -- ...`, which loads the system, calls `clint:main`, and exits with the integer code returned by `main`.
 
-Pass CLI arguments through to the app with:
+The current task only scaffolds the analyzer. Running without arguments prints the scaffold status message and exits cleanly.
+
+Pass a single source file path through to the analyzer entrypoint with:
 
 ```powershell
-task run -- hello world
+task run -- path\to\file.lisp
 ```
 
-`main` receives those values as a list of strings and should return the process exit code.
+For now, `clint/analyzer:analyze-file` only resolves the file path and anchors the package/layout needed for later parser and diagnostic work.
 
 ## Run In Debug Profile
 

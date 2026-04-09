@@ -5,13 +5,17 @@
 
 (in-suite clint-suite)
 
-(test greeting-message
-  (is (string= "Hello from clint!"
-               (clint::greeting-message))))
+(defun fixture-path (relative-path)
+  (asdf:system-relative-pathname "clint/tests"
+                                 (format nil "tests/fixtures/~A" relative-path)))
 
 (test main-returns-exit-code
   (is (= 0
-         (clint:main '("alpha" "beta")))))
+         (clint:main '()))))
+
+(test main-accepts-single-source-file
+  (is (= 0
+         (clint:main (list (fixture-path "clean/minimal.lisp"))))))
 
 (test command-line-arguments
   (is (equal '("hello" "world")
@@ -28,6 +32,19 @@
   (is (equal '()
              (clint::executable-arguments
               '("smoke-app.exe")))))
+
+(test analyzer-entrypoint-resolves-clean-fixture
+  (is (pathnamep
+       (clint/analyzer:analyze-file (fixture-path "clean/minimal.lisp")))))
+
+(test analyzer-entrypoint-signals-on-missing-file
+  (signals error
+    (clint/analyzer:analyze-file "tests/fixtures/missing-file.lisp")))
+
+(test fixture-layout
+  (is (probe-file (fixture-path "clean/minimal.lisp")))
+  (is (probe-file (fixture-path "findings/nested-example.lisp")))
+  (is (probe-file (fixture-path "parse-errors/unbalanced.lisp"))))
 
 (defun run-tests ()
   (let ((results (run 'clint-suite)))
