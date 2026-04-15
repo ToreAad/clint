@@ -3,6 +3,8 @@
   :serial t
   :depends-on ("eclector" "eclector-concrete-syntax-tree")
   :components ((:file "src/analyzer-package")
+               (:file "src/analyzer-model")
+               (:file "src/analyzer-parse")
                (:file "src/analyzer")))
 
 (asdf:defsystem "clint"

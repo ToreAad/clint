@@ -1,12 +1,16 @@
 (in-package #:clint/analyzer)
 
 (defun analyze-file (path)
-  "Resolve PATH for the v1 single-file analyzer scaffold.
-
-The concrete parser, source spans, diagnostics, and reporting model are
-intentionally deferred to downstream tasks. This entrypoint anchors the package
-layout and single-file contract without committing to a diagnostic wire shape."
+  "Analyze PATH and return parser output plus stable diagnostics."
   (let ((resolved-path (probe-file path)))
     (unless resolved-path
       (error "Analyzer scaffold could not locate source file: ~A" path))
-    resolved-path))
+    (let* ((source-path (namestring resolved-path))
+           (content (uiop:read-file-string resolved-path))
+           (source-index (build-source-index content)))
+      (multiple-value-bind (forms diagnostics parse-failed-p)
+          (parse-top-level-forms source-path source-index content)
+        (make-analysis-result :path source-path
+                              :forms forms
+                              :diagnostics diagnostics
+                              :parse-failed-p parse-failed-p)))))

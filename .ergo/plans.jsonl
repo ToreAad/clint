@@ -15,3 +15,7 @@
 {"type":"state","ts":"2026-04-09T20:56:40.554657Z","data":{"id":"CPBQUM","state":"doing","ts":"2026-04-09T20:56:40.554657Z"}}
 {"type":"result","ts":"2026-04-09T21:07:55.5961259Z","data":{"task_id":"CPBQUM","summary":"Locked the v1 contract, added analyzer scaffolding, pinned Eclector, and added fixture-backed scaffold tests.","path":"docs\\analyzer-contract.md","sha256_at_attach":"3e45b5635ed194459bde57201ba481b25b09978835af82664e3781f1eb1a15e2","mtime_at_attach":"2026-04-09T20:59:19.3118881Z","git_commit_at_attach":"bc5ebe0e20f4a35591f8689282f34b6eeccd7519","ts":"2026-04-09T21:07:55.5961259Z"}}
 {"type":"state","ts":"2026-04-09T21:07:55.612991Z","data":{"id":"CPBQUM","state":"done","ts":"2026-04-09T21:07:55.612991Z"}}
+{"type":"claim","ts":"2026-04-15T19:46:27.5853809Z","data":{"id":"FSSTBC","agent_id":"gpt-5-codex@codex","ts":"2026-04-15T19:46:27.5853809Z"}}
+{"type":"state","ts":"2026-04-15T19:46:27.5853809Z","data":{"id":"FSSTBC","state":"doing","ts":"2026-04-15T19:46:27.5853809Z"}}
+{"type":"result","ts":"2026-04-15T19:54:02.9857265Z","data":{"task_id":"FSSTBC","summary":"Added Eclector parsing, stable spans, parse diagnostics, and analyzer tests.","path":"src\\analyzer.lisp","sha256_at_attach":"c1e7e9922abf8d6a4d289fa3b5467bb0eeda7d371f27f99b27aa23e3162d37e0","mtime_at_attach":"2026-04-15T19:49:35.1711989Z","git_commit_at_attach":"309968551efbb184f8ea10c4320e855fc47ceab7","ts":"2026-04-15T19:54:02.9857265Z"}}
+{"type":"state","ts":"2026-04-15T19:54:02.9980357Z","data":{"id":"FSSTBC","state":"done","ts":"2026-04-15T19:54:02.9980357Z"}}
