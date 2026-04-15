@@ -1,0 +1,12 @@
+(defun overlapping-demo (value ready)
+  (when ready
+    (step-1 value)
+    (step-2 value)
+    (step-3 value)
+    (step-4 value)
+    (step-5 value)
+    (step-6 value)
+    (render (finalize (normalize (trim value))))
+    (step-7 value)
+    (step-8 value)
+    (step-9 value)))

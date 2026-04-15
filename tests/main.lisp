@@ -12,6 +12,11 @@
 (defun fixture-namestring (relative-path)
   (namestring (truename (fixture-path relative-path))))
 
+(defun find-diagnostic (rule-id diagnostics)
+  (find rule-id diagnostics
+        :test #'equal
+        :key #'clint/analyzer:analysis-diagnostic-rule-id))
+
 (test main-returns-exit-code
   (is (= 0
          (clint:main '()))))
@@ -67,6 +72,70 @@
     (is (= 4 (clint/analyzer:source-span-start-line second-span)))
     (is (= 1 (clint/analyzer:source-span-start-column second-span)))))
 
+(test analyzer-entrypoint-emits-dense-branch-diagnostic
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/dense-branch.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result))
+         (diagnostic (find-diagnostic "dense-branch" diagnostics))
+         (span (clint/analyzer:analysis-diagnostic-span diagnostic)))
+    (is (not (clint/analyzer:analysis-result-parse-failed-p result)))
+    (is (= 1 (length diagnostics)))
+    (is (not (null diagnostic)))
+    (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
+    (is (= 3 (clint/analyzer:source-span-start-line span)))
+    (is (= 5 (clint/analyzer:source-span-start-column span)))
+    (is (equal '(:lines 9 :forms 9)
+               (clint/analyzer:analysis-diagnostic-measured diagnostic)))
+    (is (equal '(:lines 12 :forms 8)
+               (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
+
+(test analyzer-entrypoint-emits-inline-call-chain-diagnostic
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/inline-call-chain.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result))
+         (diagnostic (find-diagnostic "inline-call-chain" diagnostics))
+         (span (clint/analyzer:analysis-diagnostic-span diagnostic)))
+    (is (not (clint/analyzer:analysis-result-parse-failed-p result)))
+    (is (= 1 (length diagnostics)))
+    (is (not (null diagnostic)))
+    (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
+    (is (= 2 (clint/analyzer:source-span-start-line span)))
+    (is (= 3 (clint/analyzer:source-span-start-column span)))
+    (is (equal '(:depth 4)
+               (clint/analyzer:analysis-diagnostic-measured diagnostic)))
+    (is (equal '(:depth 3)
+               (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
+
+(test analyzer-entrypoint-keeps-overlapping-diagnostics-sorted
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/overlapping-rules.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result))
+         (first-diagnostic (first diagnostics))
+         (second-diagnostic (second diagnostics))
+         (first-span (clint/analyzer:analysis-diagnostic-span first-diagnostic))
+         (second-span (clint/analyzer:analysis-diagnostic-span second-diagnostic)))
+    (is (= 2 (length diagnostics)))
+    (is (equal "dense-branch"
+               (clint/analyzer:analysis-diagnostic-rule-id first-diagnostic)))
+    (is (equal "inline-call-chain"
+               (clint/analyzer:analysis-diagnostic-rule-id second-diagnostic)))
+    (is (= 3 (clint/analyzer:source-span-start-line first-span)))
+    (is (= 5 (clint/analyzer:source-span-start-column first-span)))
+    (is (= 9 (clint/analyzer:source-span-start-line second-span)))
+    (is (= 5 (clint/analyzer:source-span-start-column second-span)))))
+
+(test analyzer-entrypoint-accepts-rule-threshold-keywords
+  (let ((result (clint/analyzer:analyze-file
+                 (fixture-path "findings/overlapping-rules.lisp")
+                 :max-branch-forms 10
+                 :max-inline-call-depth 4)))
+    (is (null (clint/analyzer:analysis-result-diagnostics result)))))
+
+(test analyzer-entrypoint-skips-ambiguous-macro-heavy-forms
+  (let ((result (clint/analyzer:analyze-file
+                 (fixture-path "clean/macro-heavy-skip.lisp"))))
+    (is (null (clint/analyzer:analysis-result-diagnostics result)))))
+
 (test analyzer-entrypoint-returns-deterministic-parse-diagnostic
   (let* ((result (clint/analyzer:analyze-file
                   (fixture-path "parse-errors/partial-then-broken.lisp")))
@@ -93,8 +162,12 @@
 
 (test fixture-layout
   (is (probe-file (fixture-path "clean/minimal.lisp")))
+  (is (probe-file (fixture-path "clean/macro-heavy-skip.lisp")))
   (is (probe-file (fixture-path "clean/multiple-forms.lisp")))
+  (is (probe-file (fixture-path "findings/dense-branch.lisp")))
+  (is (probe-file (fixture-path "findings/inline-call-chain.lisp")))
   (is (probe-file (fixture-path "findings/nested-example.lisp")))
+  (is (probe-file (fixture-path "findings/overlapping-rules.lisp")))
   (is (probe-file (fixture-path "parse-errors/unbalanced.lisp")))
   (is (probe-file (fixture-path "parse-errors/partial-then-broken.lisp"))))
 

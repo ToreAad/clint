@@ -1,6 +1,10 @@
 (in-package #:clint/analyzer)
 
-(defun analyze-file (path)
+(defun analyze-file (path
+                     &key
+                       (max-branch-lines +default-max-branch-lines+)
+                       (max-branch-forms +default-max-branch-forms+)
+                       (max-inline-call-depth +default-max-inline-call-depth+))
   "Analyze PATH and return parser output plus stable diagnostics."
   (let ((resolved-path (probe-file path)))
     (unless resolved-path
@@ -12,5 +16,16 @@
           (parse-top-level-forms source-path source-index content)
         (make-analysis-result :path source-path
                               :forms forms
-                              :diagnostics diagnostics
+                              :diagnostics (if parse-failed-p
+                                               diagnostics
+                                               (analyze-parsed-forms
+                                                source-path
+                                                source-index
+                                                forms
+                                                :max-branch-lines
+                                                max-branch-lines
+                                                :max-branch-forms
+                                                max-branch-forms
+                                                :max-inline-call-depth
+                                                max-inline-call-depth))
                               :parse-failed-p parse-failed-p)))))
