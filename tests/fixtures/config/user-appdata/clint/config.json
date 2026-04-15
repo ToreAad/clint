@@ -1,0 +1,13 @@
+{
+  "format": "json",
+  "fail_on": "error",
+  "rules": {
+    "definition-length": {
+      "warning_threshold": 100
+    },
+    "dense-branch": {
+      "enabled": true,
+      "max_forms": 20
+    }
+  }
+}

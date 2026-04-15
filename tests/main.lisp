@@ -12,6 +12,9 @@
 (defun fixture-namestring (relative-path)
   (namestring (truename (fixture-path relative-path))))
 
+(defun fixture-directory (relative-path)
+  (uiop:ensure-directory-pathname (fixture-path relative-path)))
+
 (defun find-diagnostic (rule-id diagnostics)
   (find rule-id diagnostics
         :test #'equal
@@ -22,13 +25,41 @@
           :test-not #'equal
           :key #'clint/analyzer:analysis-diagnostic-rule-id))
 
-(test main-returns-exit-code
-  (is (= 0
-         (clint:main '()))))
+(defun run-main-captured (argv &key current-directory user-appdata)
+  (let ((stdout (make-string-output-stream))
+        (stderr (make-string-output-stream)))
+    (let ((*standard-output* stdout)
+          (*error-output* stderr)
+          (clint::*config-current-directory-override*
+            (and current-directory
+                 (uiop:ensure-directory-pathname current-directory)))
+          (clint::*user-config-appdata-override*
+            (and user-appdata
+                 (namestring
+                  (uiop:ensure-directory-pathname user-appdata)))))
+      (values (clint:main argv)
+              (get-output-stream-string stdout)
+              (get-output-stream-string stderr)))))
+
+(defun parse-json-output (output)
+  (clint::parse-json-string output))
+
+(defun json-object-field (object key)
+  (nth-value 0 (clint::json-object-value object key)))
+
+(test main-rejects-missing-inputs
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured '())
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "expected at least one input file path" stderr))))
 
 (test main-accepts-single-source-file
-  (is (= 0
-         (clint:main (list (fixture-path "clean/minimal.lisp"))))))
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured (list (fixture-path "clean/minimal.lisp")))
+    (is (= 0 exit-code))
+    (is (string= "" stdout))
+    (is (string= "" stderr))))
 
 (test command-line-arguments
   (is (equal '("hello" "world")
@@ -45,6 +76,178 @@
   (is (equal '()
              (clint::executable-arguments
               '("smoke-app.exe")))))
+
+(test main-emits-text-diagnostics
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured (list (fixture-path "findings/dense-branch.lisp")))
+    (is (= 1 exit-code))
+    (is (string= "" stderr))
+    (is (search
+         (format nil "~A:3:5: warning [dense-branch] branch body is dense; consider moving branch logic into a named helper"
+                 (fixture-namestring "findings/dense-branch.lisp"))
+         stdout))
+    (is (search "hint: measured lines=9 forms=9; threshold lines=12 forms=8"
+                stdout))))
+
+(test main-emits-empty-json-array-for-clean-input
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             (fixture-path "clean/minimal.lisp")))
+    (is (= 0 exit-code))
+    (is (string= "[]" stdout))
+    (is (string= "" stderr))))
+
+(test main-emits-json-diagnostics-for-multiple-files
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             (fixture-path "findings/definition-length-warning.lisp")
+             (fixture-path "findings/dense-branch.lisp")))
+    (let* ((json-array (parse-json-output stdout))
+           (items (clint::json-array-items json-array))
+           (first-item (first items))
+           (second-item (second items)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 2 (length items)))
+      (is (equal "definition-length"
+                 (json-object-field first-item "rule_id")))
+      (is (equal "dense-branch"
+                 (json-object-field second-item "rule_id")))
+      (is (equal 1 (json-object-field first-item "line")))
+      (is (equal 3 (json-object-field second-item "line"))))))
+
+(test main-continues-after-parse-failure
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             (fixture-path "parse-errors/partial-then-broken.lisp")
+             (fixture-path "findings/dense-branch.lisp")))
+    (let* ((json-array (parse-json-output stdout))
+           (items (clint::json-array-items json-array))
+           (rule-ids (mapcar (lambda (item)
+                               (json-object-field item "rule_id"))
+                             items)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 2 (length items)))
+      (is (member "parse-error" rule-ids :test #'equal))
+      (is (member "dense-branch" rule-ids :test #'equal)))))
+
+(test main-respects-fail-on-levels
+  (multiple-value-bind (warning-exit warning-stdout warning-stderr)
+      (run-main-captured
+       (list (fixture-path "findings/dense-branch.lisp")))
+    (declare (ignore warning-stdout))
+    (is (= 1 warning-exit))
+    (is (string= "" warning-stderr)))
+  (multiple-value-bind (error-exit error-stdout error-stderr)
+      (run-main-captured
+       (list "--fail-on"
+             "error"
+             (fixture-path "findings/dense-branch.lisp")))
+    (declare (ignore error-stdout))
+    (is (= 0 error-exit))
+    (is (string= "" error-stderr)))
+  (multiple-value-bind (none-exit none-stdout none-stderr)
+      (run-main-captured
+       (list "--fail-on"
+             "none"
+             (fixture-path "parse-errors/partial-then-broken.lisp")))
+    (is (= 0 none-exit))
+    (is (search "parse-error" none-stdout))
+    (is (string= "" none-stderr))))
+
+(test main-applies-enable-disable-order-after-config
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--disable"
+             "dense-branch"
+             "--disable"
+             "inline-call-chain"
+             "--enable"
+             "dense-branch"
+             (fixture-path "findings/overlapping-rules.lisp"))
+       :current-directory (fixture-directory "config/project-config"))
+    (is (= 1 exit-code))
+    (is (string= "" stderr))
+    (is (search "[dense-branch]" stdout))
+    (is (not (search "[inline-call-chain]" stdout)))))
+
+(test main-rejects-unknown-rule-id
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--disable"
+             "unknown-rule"
+             (fixture-path "findings/dense-branch.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "unknown or unsupported rule id" stderr))))
+
+(test main-applies-config-precedence
+  (multiple-value-bind (config-exit config-stdout config-stderr)
+      (run-main-captured
+       (list "--config"
+             (fixture-path "config/explicit/definition-length-30.json")
+             (fixture-path "findings/definition-length-warning.lisp"))
+       :current-directory (fixture-directory "config/project-config")
+       :user-appdata (fixture-directory "config/user-appdata"))
+    (is (= 0 config-exit))
+    (is (string= "" config-stderr))
+    (is (search "threshold warning=30 error=50" config-stdout))
+    (is (not (search "[dense-branch]" config-stdout))))
+  (multiple-value-bind (cli-exit cli-stdout cli-stderr)
+      (run-main-captured
+       (list "--config"
+             (fixture-path "config/explicit/definition-length-30.json")
+             "--max-function-lines"
+             "25"
+             (fixture-path "findings/definition-length-warning.lisp"))
+       :current-directory (fixture-directory "config/project-config")
+       :user-appdata (fixture-directory "config/user-appdata"))
+    (is (= 0 cli-exit))
+    (is (string= "" cli-stderr))
+    (is (search "threshold warning=25 error=50" cli-stdout))))
+
+(test main-rejects-invalid-configs
+  (flet ((assert-invalid-config (config-relative-path expected-fragment)
+           (multiple-value-bind (exit-code stdout stderr)
+               (run-main-captured
+                (list "--config"
+                      (fixture-path config-relative-path)
+                      (fixture-path "findings/dense-branch.lisp")))
+             (is (= 2 exit-code))
+             (is (string= "" stdout))
+             (is (search expected-fragment stderr)))))
+    (assert-invalid-config "config/invalid/malformed.json" "malformed JSON")
+    (assert-invalid-config "config/invalid/unknown-key.json" "unknown key")
+    (assert-invalid-config "config/invalid/bad-value.json" "must be a non-negative integer")))
+
+(test main-rejects-missing-explicit-config
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--config"
+             "tests/fixtures/config/missing.json"
+             (fixture-path "findings/dense-branch.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "unable to load explicit config" stderr))))
+
+(test main-rejects-directory-and-missing-input-paths
+  (multiple-value-bind (directory-exit directory-stdout directory-stderr)
+      (run-main-captured (list (fixture-path "clean")))
+    (is (= 2 directory-exit))
+    (is (string= "" directory-stdout))
+    (is (search "must be a file, not a directory" directory-stderr)))
+  (multiple-value-bind (missing-exit missing-stdout missing-stderr)
+      (run-main-captured (list "tests/fixtures/missing-file.lisp"))
+    (is (= 2 missing-exit))
+    (is (string= "" missing-stdout))
+    (is (search "input file not found" missing-stderr))))
 
 (test analyzer-entrypoint-resolves-clean-fixture
   (let* ((result (clint/analyzer:analyze-file (fixture-path "clean/minimal.lisp")))
@@ -267,6 +470,12 @@
 
 (test fixture-layout
   (is (probe-file (fixture-path "clean/minimal.lisp")))
+  (is (probe-file (fixture-path "config/explicit/definition-length-30.json")))
+  (is (probe-file (fixture-path "config/invalid/bad-value.json")))
+  (is (probe-file (fixture-path "config/invalid/malformed.json")))
+  (is (probe-file (fixture-path "config/invalid/unknown-key.json")))
+  (is (probe-file (fixture-path "config/project-config/.clint.json")))
+  (is (probe-file (fixture-path "config/user-appdata/clint/config.json")))
   (is (probe-file (fixture-path "clean/macro-heavy-skip.lisp")))
   (is (probe-file (fixture-path "clean/multiple-forms.lisp")))
   (is (probe-file (fixture-path "clean/quoted-nesting-skip.lisp")))

@@ -6,7 +6,8 @@
 
 (defun clint-debug-entry ()
   (clint/debug:install-debug-runtime)
-  (sb-ext:exit :code (clint:main (clint::executable-arguments))))
+  (sb-ext:exit :code (clint::%main (clint::executable-arguments)
+                                   :handle-internal-errors-p nil)))
 
 (sb-ext:save-lisp-and-die
  "clint-debug.exe"

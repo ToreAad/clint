@@ -1,0 +1,7 @@
+{
+  "rules": {
+    "dense-branch": {
+      "max_forms": "oops"
+    }
+  }
+}

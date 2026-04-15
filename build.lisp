@@ -14,7 +14,7 @@
       (sb-ext:exit :code (clint:main (clint::executable-arguments)))
     (serious-condition (condition)
       (report-unhandled-condition condition)
-      (sb-ext:exit :code 1))))
+      (sb-ext:exit :code 2))))
 
 (sb-ext:save-lisp-and-die
  "clint.exe"

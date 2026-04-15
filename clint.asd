@@ -14,6 +14,10 @@
   :depends-on ("clint/analyzer")
   :in-order-to ((asdf:test-op (asdf:test-op "clint/tests")))
   :components ((:file "src/package")
+               (:file "src/cli-json")
+               (:file "src/cli-config")
+               (:file "src/cli-report")
+               (:file "src/cli")
                (:file "src/main")))
 
 (asdf:defsystem "clint/debug"

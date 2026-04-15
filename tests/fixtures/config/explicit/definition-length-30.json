@@ -1,0 +1,7 @@
+{
+  "rules": {
+    "definition-length": {
+      "warning_threshold": 30
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "format": "text",
+  "rules": {
+    "definition-length": {
+      "warning_threshold": 40
+    },
+    "dense-branch": {
+      "enabled": false
+    }
+  }
+}
