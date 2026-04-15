@@ -1,0 +1,8 @@
+(defun nesting-depth-demo (value ready)
+  (when ready
+    (let ((customer value))
+      (if customer
+          (let ((address customer))
+            (when address
+              (render address)))
+          nil))))

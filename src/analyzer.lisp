@@ -2,6 +2,14 @@
 
 (defun analyze-file (path
                      &key
+                       (definition-length-warning-threshold
+                        +default-definition-length-warning-threshold+)
+                       (definition-length-error-threshold
+                        +default-definition-length-error-threshold+)
+                       (nesting-depth-warning-threshold
+                        +default-nesting-depth-warning-threshold+)
+                       (nesting-depth-error-threshold
+                        +default-nesting-depth-error-threshold+)
                        (max-branch-lines +default-max-branch-lines+)
                        (max-branch-forms +default-max-branch-forms+)
                        (max-inline-call-depth +default-max-inline-call-depth+))
@@ -22,6 +30,14 @@
                                                 source-path
                                                 source-index
                                                 forms
+                                                :definition-length-warning-threshold
+                                                definition-length-warning-threshold
+                                                :definition-length-error-threshold
+                                                definition-length-error-threshold
+                                                :nesting-depth-warning-threshold
+                                                nesting-depth-warning-threshold
+                                                :nesting-depth-error-threshold
+                                                nesting-depth-error-threshold
                                                 :max-branch-lines
                                                 max-branch-lines
                                                 :max-branch-forms

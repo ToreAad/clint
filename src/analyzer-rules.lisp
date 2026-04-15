@@ -1,11 +1,22 @@
 (in-package #:clint/analyzer)
 
+(defparameter +default-definition-length-warning-threshold+ 30)
+(defparameter +default-definition-length-error-threshold+ 50)
+(defparameter +default-nesting-depth-warning-threshold+ 4)
+(defparameter +default-nesting-depth-error-threshold+ 6)
 (defparameter +default-max-branch-lines+ 12)
 (defparameter +default-max-branch-forms+ 8)
 (defparameter +default-max-inline-call-depth+ 3)
 
+(defparameter +definition-length-rule-id+ "definition-length")
+(defparameter +nesting-depth-rule-id+ "nesting-depth")
 (defparameter +dense-branch-rule-id+ "dense-branch")
 (defparameter +inline-call-chain-rule-id+ "inline-call-chain")
+
+(defparameter +function-like-definition-head-symbols+
+  (list 'defun
+        'defmacro
+        'defmethod))
 
 (defparameter +quoted-head-symbols+
   (list 'quote
@@ -17,6 +28,7 @@
         'case
         'catch
         'cond
+        'declare
         'defmacro
         'defmethod
         'defun
@@ -47,9 +59,19 @@
         'unwind-protect
         'unless
         'when
+        'and
+        'or
         'eclector.reader:quasiquote
         'eclector.reader:unquote
         'eclector.reader:unquote-splicing))
+
+(defun severity-for-thresholds (measured warning-threshold error-threshold)
+  (cond ((> measured error-threshold)
+         :error)
+        ((> measured warning-threshold)
+         :warning)
+        (t
+         nil)))
 
 (defun span-line-count (span)
   (when span
@@ -87,6 +109,36 @@
       (let ((head (cst:raw (first elements))))
         (when (symbolp head)
           head)))))
+
+(defun function-like-definition-cst-p (cst)
+  (let ((head (cst-head-symbol cst)))
+    (and head
+         (member head +function-like-definition-head-symbols+ :test #'eq))))
+
+(defun definition-lambda-list-index (definition-cst)
+  (let* ((elements (cst-elements definition-cst))
+         (head (and elements (cst:raw (first elements)))))
+    (cond ((member head '(defun defmacro) :test #'eq)
+           2)
+          ((eq head 'defmethod)
+           (loop for element in (cddr elements)
+                 for index from 2
+                 when (and (typep element 'cst:cst)
+                           (cst:proper-list-p element))
+                   return index))
+          (t
+           nil))))
+
+(defun definition-body-csts (definition-cst)
+  (let ((lambda-list-index (definition-lambda-list-index definition-cst)))
+    (when lambda-list-index
+      (multiple-value-bind (_declarations _documentation remaining-body)
+          (cst:separate-function-body
+           (cst:nthrest (1+ lambda-list-index) definition-cst))
+        (declare (ignore _declarations _documentation))
+        (when (and (typep remaining-body 'cst:cst)
+                   (cst:proper-list-p remaining-body))
+          (cst:listify remaining-body))))))
 
 (defun cst-children-for-walk (cst)
   (let ((elements (cst-elements cst)))
@@ -132,6 +184,36 @@
     (and head
          (not (member head +ordinary-structural-head-symbols+ :test #'eq)))))
 
+(defun make-definition-length-diagnostic (path span measured-lines
+                                          warning-threshold error-threshold
+                                          severity)
+  (make-analysis-diagnostic
+   :path path
+   :span span
+   :severity severity
+   :rule-id +definition-length-rule-id+
+   :message (format nil
+                    "definition is ~D lines long; consider splitting responsibilities into helpers"
+                    measured-lines)
+   :explanation nil
+   :suggestion nil
+   :measured (list :lines measured-lines)
+   :threshold (list :warning warning-threshold :error error-threshold)))
+
+(defun make-nesting-depth-diagnostic (path span measured-depth
+                                      warning-threshold error-threshold
+                                      severity)
+  (make-analysis-diagnostic
+   :path path
+   :span span
+   :severity severity
+   :rule-id +nesting-depth-rule-id+
+   :message "form is nested too deeply; consider extracting a helper or introducing intermediate bindings"
+   :explanation nil
+   :suggestion nil
+   :measured (list :depth measured-depth)
+   :threshold (list :warning warning-threshold :error error-threshold)))
+
 (defun direct-nested-ordinary-call (cst)
   (let* ((elements (cst-elements cst))
          (arguments (rest elements))
@@ -172,6 +254,86 @@
                  (> lines-count max-branch-lines)))
     (make-dense-branch-diagnostic path span forms-count lines-count
                                   max-branch-lines max-branch-forms)))
+
+(defun definition-length-diagnostic-for-cst (path source-index cst
+                                             warning-threshold error-threshold)
+  (when (function-like-definition-cst-p cst)
+    (let* ((span (cst-span source-index cst))
+           (measured-lines (and span (span-line-count span)))
+           (severity (and measured-lines
+                          (severity-for-thresholds measured-lines
+                                                   warning-threshold
+                                                   error-threshold))))
+      (when severity
+        (make-definition-length-diagnostic path span measured-lines
+                                           warning-threshold
+                                           error-threshold
+                                           severity)))))
+
+(defun definition-length-diagnostics-for-forms (path source-index forms
+                                                warning-threshold error-threshold)
+  (remove nil
+          (mapcar (lambda (form)
+                    (definition-length-diagnostic-for-cst path
+                                                          source-index
+                                                          (parsed-form-cst form)
+                                                          warning-threshold
+                                                          error-threshold))
+                  forms)))
+
+(defun nesting-children (cst)
+  (cond ((function-like-definition-cst-p cst)
+         (definition-body-csts cst))
+        (t
+         (cst-children-for-walk cst))))
+
+(defun analyze-nesting-node (path source-index cst current-depth
+                             warning-threshold error-threshold)
+  (when (typep cst 'cst:cst)
+    (let* ((counts-as-depth (and (not (function-like-definition-cst-p cst))
+                                 (or (member (cst-head-symbol cst)
+                                             +ordinary-structural-head-symbols+
+                                             :test #'eq)
+                                     (ordinary-call-cst-p cst))))
+           (node-depth (if counts-as-depth
+                           (1+ current-depth)
+                           current-depth))
+           (parent-severity (severity-for-thresholds current-depth
+                                                     warning-threshold
+                                                     error-threshold))
+           (node-severity (severity-for-thresholds node-depth
+                                                   warning-threshold
+                                                   error-threshold))
+           (diagnostics '()))
+      (when (and node-severity
+                 (not (eq node-severity parent-severity)))
+        (push (make-nesting-depth-diagnostic path
+                                             (cst-span source-index cst)
+                                             node-depth
+                                             warning-threshold
+                                             error-threshold
+                                             node-severity)
+              diagnostics))
+      (dolist (child (nesting-children cst))
+        (setf diagnostics
+              (nconc diagnostics
+                     (analyze-nesting-node path source-index child node-depth
+                                           warning-threshold
+                                           error-threshold))))
+      diagnostics)))
+
+(defun nesting-depth-diagnostics-for-forms (path source-index forms
+                                            warning-threshold error-threshold)
+  (let ((diagnostics '()))
+    (dolist (form forms)
+      (setf diagnostics
+            (nconc diagnostics
+                   (analyze-nesting-node path source-index
+                                         (parsed-form-cst form)
+                                         0
+                                         warning-threshold
+                                         error-threshold))))
+    diagnostics))
 
 (defun if-branch-form-count (branch-cst)
   (if (and (typep branch-cst 'cst:cst)
@@ -265,12 +427,34 @@
 
 (defun analyze-parsed-forms (path source-index forms
                              &key
+                               (definition-length-warning-threshold
+                                +default-definition-length-warning-threshold+)
+                               (definition-length-error-threshold
+                                +default-definition-length-error-threshold+)
+                               (nesting-depth-warning-threshold
+                                +default-nesting-depth-warning-threshold+)
+                               (nesting-depth-error-threshold
+                                +default-nesting-depth-error-threshold+)
                                (max-branch-lines +default-max-branch-lines+)
                                (max-branch-forms +default-max-branch-forms+)
                                (max-inline-call-depth
                                 +default-max-inline-call-depth+))
   (let ((diagnostics '())
         (depth-cache (make-hash-table :test #'eq)))
+    (setf diagnostics
+          (nconc diagnostics
+                 (definition-length-diagnostics-for-forms
+                  path
+                  source-index
+                  forms
+                  definition-length-warning-threshold
+                  definition-length-error-threshold)
+                 (nesting-depth-diagnostics-for-forms
+                  path
+                  source-index
+                  forms
+                  nesting-depth-warning-threshold
+                  nesting-depth-error-threshold)))
     (labels ((walk (node)
                (when (typep node 'cst:cst)
                  (setf diagnostics
