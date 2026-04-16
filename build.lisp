@@ -19,4 +19,5 @@
 (sb-ext:save-lisp-and-die
  "clint.exe"
  :toplevel #'clint-release-entry
+ :save-runtime-options t
  :executable t)

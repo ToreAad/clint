@@ -15,6 +15,12 @@
 (defun fixture-directory (relative-path)
   (uiop:ensure-directory-pathname (fixture-path relative-path)))
 
+(defun repo-path (relative-path)
+  (asdf:system-relative-pathname "clint" relative-path))
+
+(defun repo-namestring (relative-path)
+  (namestring (truename (repo-path relative-path))))
+
 (defun find-diagnostic (rule-id diagnostics)
   (find rule-id diagnostics
         :test #'equal
@@ -54,9 +60,50 @@
     (is (string= "" stdout))
     (is (search "expected at least one input file path" stderr))))
 
+(test main-emits-cli-help
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured '("--help"))
+    (is (= 0 exit-code))
+    (is (search "Usage: clint [options] <file> [<file> ...]" stdout))
+    (is (search "--format text|json" stdout))
+    (is (search "Use `task run -- --help`" stdout))
+    (is (string= "" stderr))))
+
+(test main-emits-cli-help-for-short-flag
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured '("-h"))
+    (is (= 0 exit-code))
+    (is (search "Usage: clint [options] <file> [<file> ...]" stdout))
+    (is (string= "" stderr))))
+
+(test main-emits-cli-quickstart
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured '("quickstart"))
+    (is (= 0 exit-code))
+    (is (search "clint quickstart" stdout))
+    (is (search "1. ANALYZE A FILE" stdout))
+    (is (search "2. USE JSON FOR TOOLS" stdout))
+    (is (search "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain"
+                stdout))
+    (is (string= "" stderr))))
+
+(test main-rejects-quickstart-with-input-paths
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured '("quickstart" "dev.lisp"))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "quickstart does not accept input file paths" stderr))))
+
 (test main-accepts-single-source-file
   (multiple-value-bind (exit-code stdout stderr)
       (run-main-captured (list (fixture-path "clean/minimal.lisp")))
+    (is (= 0 exit-code))
+    (is (string= "" stdout))
+    (is (string= "" stderr))))
+
+(test main-accepts-source-files-with-unloaded-package-qualified-symbols
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured (list (repo-path "dev.lisp")))
     (is (= 0 exit-code))
     (is (string= "" stdout))
     (is (string= "" stderr))))
@@ -88,6 +135,37 @@
          stdout))
     (is (search "hint: measured lines=9 forms=9; threshold lines=12 forms=8"
                 stdout))))
+
+(test main-emits-multiple-text-diagnostics-in-stable-order
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured (list (fixture-path "findings/overlapping-rules.lisp")))
+    (let ((dense-pos
+            (search
+             (format nil "~A:3:5: warning [dense-branch] branch body is dense; consider moving branch logic into a named helper"
+                     (fixture-namestring "findings/overlapping-rules.lisp"))
+             stdout))
+          (inline-pos
+            (search
+             (format nil "~A:9:5: warning [inline-call-chain] expression chains multiple transformations inline; consider naming intermediate results"
+                     (fixture-namestring "findings/overlapping-rules.lisp"))
+             stdout))
+          (nesting-pos
+            (search
+             (format nil "~A:9:34: warning [nesting-depth] form is nested too deeply; consider extracting a helper or introducing intermediate bindings"
+                     (fixture-namestring "findings/overlapping-rules.lisp"))
+             stdout)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (and dense-pos
+               inline-pos
+               nesting-pos
+               (< dense-pos inline-pos nesting-pos)))
+      (is (search "hint: measured lines=10 forms=10; threshold lines=12 forms=8"
+                  stdout))
+      (is (search "hint: measured depth=4; threshold depth=3"
+                  stdout))
+      (is (search "hint: measured depth=5; threshold warning=4 error=6"
+                  stdout)))))
 
 (test main-emits-empty-json-array-for-clean-input
   (multiple-value-bind (exit-code stdout stderr)
@@ -137,6 +215,32 @@
       (is (= 2 (length items)))
       (is (member "parse-error" rule-ids :test #'equal))
       (is (member "dense-branch" rule-ids :test #'equal)))))
+
+(test main-emits-parse-error-json-shape
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             (fixture-path "parse-errors/partial-then-broken.lisp")))
+    (let* ((json-array (parse-json-output stdout))
+           (items (clint::json-array-items json-array))
+           (item (first items)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 1 (length items)))
+      (is (equal (fixture-namestring "parse-errors/partial-then-broken.lisp")
+                 (json-object-field item "path")))
+      (is (equal 7 (json-object-field item "line")))
+      (is (equal 1 (json-object-field item "column")))
+      (is (equal "error" (json-object-field item "severity")))
+      (is (equal "parse-error" (json-object-field item "rule_id")))
+      (is (equal "unable to analyze file due to parse error"
+                 (json-object-field item "message")))
+      (is (equal 7 (json-object-field item "end_line")))
+      (is (equal 1 (json-object-field item "end_column")))
+      (is (stringp (json-object-field item "explanation")))
+      (is (not (nth-value 1 (clint::json-object-value item "measured"))))
+      (is (not (nth-value 1 (clint::json-object-value item "threshold")))))))
 
 (test main-respects-fail-on-levels
   (multiple-value-bind (warning-exit warning-stdout warning-stderr)
@@ -279,6 +383,15 @@
     (is (= 1 (clint/analyzer:source-span-start-column first-span)))
     (is (= 4 (clint/analyzer:source-span-start-line second-span)))
     (is (= 1 (clint/analyzer:source-span-start-column second-span)))))
+
+(test analyzer-entrypoint-tolerates-unloaded-package-qualified-symbols
+  (let* ((result (clint/analyzer:analyze-file (repo-path "dev.lisp")))
+         (forms (clint/analyzer:analysis-result-forms result)))
+    (is (equal (repo-namestring "dev.lisp")
+               (clint/analyzer:analysis-result-path result)))
+    (is (not (clint/analyzer:analysis-result-parse-failed-p result)))
+    (is (null (clint/analyzer:analysis-result-diagnostics result)))
+    (is (= 6 (length forms)))))
 
 (test analyzer-entrypoint-emits-dense-branch-diagnostic
   (let* ((result (clint/analyzer:analyze-file

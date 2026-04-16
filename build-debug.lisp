@@ -12,4 +12,5 @@
 (sb-ext:save-lisp-and-die
  "clint-debug.exe"
  :toplevel #'clint-debug-entry
+ :save-runtime-options t
  :executable t)

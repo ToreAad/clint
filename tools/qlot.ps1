@@ -16,6 +16,7 @@ function Invoke-QlotSbcl {
         Set-Content -LiteralPath $tempFile -Value ($scriptLines -join [Environment]::NewLine) -Encoding ascii
 
         & sbcl `
+            --noinform `
             --no-userinit `
             --no-sysinit `
             --load $tempFile `
@@ -68,9 +69,16 @@ function qlot {
             }
 
             if ($exe -eq 'sbcl') {
+                for ($i = 0; $i -lt $rest.Count; $i++) {
+                    if ($rest[$i] -eq '--help') {
+                        $rest[$i] = '-h'
+                    }
+                }
+
                 $setup = Join-Path (Get-Location) '.qlot\setup.lisp'
 
                 & sbcl `
+                    --noinform `
                     --no-userinit `
                     --no-sysinit `
                     --load $setup `

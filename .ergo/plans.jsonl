@@ -31,3 +31,7 @@
 {"type":"state","ts":"2026-04-15T20:46:17.8689869Z","data":{"id":"FCE2HV","state":"doing","ts":"2026-04-15T20:46:17.8689869Z"}}
 {"type":"result","ts":"2026-04-15T21:02:07.8776149Z","data":{"task_id":"FCE2HV","summary":"Implemented CLI flags, JSON config precedence, text/JSON reporting, stable exit codes, and tests.","path":"src\\main.lisp","sha256_at_attach":"34985993496e709582fc35e94aeba8364b2ac0df3f859dbf3bdc68bdc3051d28","mtime_at_attach":"2026-04-15T20:54:54.5171963Z","git_commit_at_attach":"94894866fe8332f486b7a072b9b144dbafbbde1c","ts":"2026-04-15T21:02:07.8776149Z"}}
 {"type":"state","ts":"2026-04-15T21:02:07.8906372Z","data":{"id":"FCE2HV","state":"done","ts":"2026-04-15T21:02:07.8906372Z"}}
+{"type":"claim","ts":"2026-04-16T20:23:51.7510708Z","data":{"id":"QC3Q7S","agent_id":"gpt-5-codex@codex","ts":"2026-04-16T20:23:51.7510708Z"}}
+{"type":"state","ts":"2026-04-16T20:23:51.7510708Z","data":{"id":"QC3Q7S","state":"doing","ts":"2026-04-16T20:23:51.7510708Z"}}
+{"type":"result","ts":"2026-04-16T20:29:47.7838467Z","data":{"task_id":"QC3Q7S","summary":"Added CLI coverage, refreshed README, and verified run/test/debug workflows.","path":"README.md","sha256_at_attach":"2e1e03e78b4c5735c873b11ef47fcf4af6ed2588949615cadc90aa58a4e4fc3c","mtime_at_attach":"2026-04-16T20:29:14.1534236Z","git_commit_at_attach":"2c53cb7dfc1f88f9fde06831f54371942ae59830","ts":"2026-04-16T20:29:47.7838467Z"}}
+{"type":"state","ts":"2026-04-16T20:29:47.7958415Z","data":{"id":"QC3Q7S","state":"done","ts":"2026-04-16T20:29:47.7958415Z"}}

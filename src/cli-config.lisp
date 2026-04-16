@@ -27,6 +27,8 @@
   (max-inline-call-depth clint/analyzer::+default-max-inline-call-depth+))
 
 (defstruct cli-arguments
+  help-requested-p
+  quickstart-requested-p
   input-paths
   explicit-config-path
   enable-disable-operations
@@ -44,6 +46,8 @@
     "dense-branch"
     "inline-call-chain"))
 
+(defparameter +help-flags+ '("--help" "-h"))
+(defparameter +quickstart-command+ "quickstart")
 (defparameter +known-output-formats+ '("text" "json"))
 (defparameter +known-fail-on-levels+ '("note" "warning" "error" "none"))
 (defparameter *project-config-file-name* ".clint.json")
@@ -137,7 +141,9 @@
 
 (defun parse-cli-arguments (argv)
   (let ((arguments (mapcar #'stringify-argument argv))
-        (result (make-cli-arguments :input-paths '()
+        (result (make-cli-arguments :help-requested-p nil
+                                    :quickstart-requested-p nil
+                                    :input-paths '()
                                     :enable-disable-operations '()))
         (parsing-options-p t))
     (labels ((require-argument (index option)
@@ -147,6 +153,23 @@
       (loop for index from 0 below (length arguments)
             do (let ((argument (nth index arguments)))
                  (cond
+                   ((and parsing-options-p
+                         (member argument +help-flags+ :test #'string=))
+                    (setf (cli-arguments-help-requested-p result) t))
+                   ((and parsing-options-p
+                         (null (cli-arguments-input-paths result))
+                         (null (cli-arguments-enable-disable-operations result))
+                         (null (cli-arguments-output-format result))
+                         (null (cli-arguments-fail-on result))
+                         (null (cli-arguments-explicit-config-path result))
+                         (null (cli-arguments-definition-length-warning-threshold result))
+                         (null (cli-arguments-nesting-depth-warning-threshold result))
+                         (null (cli-arguments-max-branch-lines result))
+                         (null (cli-arguments-max-branch-forms result))
+                         (null (cli-arguments-max-inline-call-depth result))
+                         (string= argument +quickstart-command+))
+                    (setf (cli-arguments-quickstart-requested-p result) t
+                          parsing-options-p nil))
                    ((and parsing-options-p (string= argument "--"))
                     (setf parsing-options-p nil))
                    ((and parsing-options-p
@@ -215,7 +238,12 @@
           (nreverse (cli-arguments-input-paths result))
           (cli-arguments-enable-disable-operations result)
           (nreverse (cli-arguments-enable-disable-operations result)))
-    (when (null (cli-arguments-input-paths result))
+    (when (and (cli-arguments-quickstart-requested-p result)
+               (cli-arguments-input-paths result))
+      (usage-error "quickstart does not accept input file paths"))
+    (when (and (not (cli-arguments-help-requested-p result))
+               (not (cli-arguments-quickstart-requested-p result))
+               (null (cli-arguments-input-paths result)))
       (usage-error "expected at least one input file path"))
     result))
 

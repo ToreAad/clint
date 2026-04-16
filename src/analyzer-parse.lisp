@@ -3,6 +3,21 @@
 (defclass analyzer-cst-client (eclector.concrete-syntax-tree:cst-client)
   ())
 
+(defmethod eclector.reader:interpret-symbol
+    ((client analyzer-cst-client)
+     (input-stream t)
+     (package-indicator string)
+     (symbol-name t)
+     (internp t))
+  (declare (ignore input-stream internp))
+  ;; Keep reading when source refers to packages that are not loaded in the
+  ;; analyzer image yet. The analyzer only needs a stable symbol placeholder to
+  ;; keep walking the CST; package identity for these unresolved symbols is not
+  ;; required for the current rule set.
+  (if (find-package package-indicator)
+      (call-next-method)
+      (make-symbol symbol-name)))
+
 (defun make-parser-client ()
   (make-instance 'analyzer-cst-client))
 
