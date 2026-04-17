@@ -8,7 +8,9 @@ This document locks the first-release analyzer contract for the `clint` reposito
 - Parser strategy: `eclector` plus `eclector-concrete-syntax-tree` for reader and source-span preservation work.
 - CLI name: keep the shipped tool and executable name as `clint`.
 - JSON output: emit one stable JSON array per invocation.
-- Parse-failure policy: emit a parse diagnostic for the affected file, stop analysis for that file at the first parse failure, and continue other files in later multi-file flows.
+- Built-in lint profiles: ship `advisory`, `default`, and `strict`; the shipped baseline is `default`, profile selection lives in CLI/config, and `clint/analyzer:analyze-file` defaults match the `default` profile thresholds.
+- Analysis-failure policy: emit per-file `parse-error`, `reader-error`, or `analyzer-runtime-error` diagnostics, keep them in the main JSON diagnostic array, and expose an optional `failure_type` field with `parse`, `reader`, or `analyzer-runtime` for tooling.
+- Parse-failure policy: parse- and reader-stage failures stop analysis for that file at the first failure, while later files in the same invocation still continue.
 - Ambiguous forms: treat macros and reader-conditionals conservatively. Only known built-in structural forms are analyzed structurally; ambiguous forms are skipped rather than guessed.
 - Function-like definitions in v1: top-level `defun`, `defmacro`, and `defmethod`.
 - Initial MVP rules: `nesting-depth`, `definition-length`, `dense-branch`, and `inline-call-chain`.

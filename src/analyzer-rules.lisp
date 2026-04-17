@@ -1,12 +1,86 @@
 (in-package #:clint/analyzer)
 
-(defparameter +default-definition-length-warning-threshold+ 30)
-(defparameter +default-definition-length-error-threshold+ 50)
-(defparameter +default-nesting-depth-warning-threshold+ 4)
-(defparameter +default-nesting-depth-error-threshold+ 6)
-(defparameter +default-max-branch-lines+ 12)
-(defparameter +default-max-branch-forms+ 8)
-(defparameter +default-max-inline-call-depth+ 3)
+(defparameter +known-profile-names+ '("advisory" "default" "strict"))
+
+(defparameter +strict-definition-length-warning-threshold+ 30)
+(defparameter +strict-definition-length-error-threshold+ 50)
+(defparameter +strict-nesting-depth-warning-threshold+ 4)
+(defparameter +strict-nesting-depth-error-threshold+ 6)
+(defparameter +strict-max-branch-lines+ 12)
+(defparameter +strict-max-branch-forms+ 8)
+(defparameter +strict-max-inline-call-depth+ 3)
+
+(defparameter +default-definition-length-warning-threshold+
+  +strict-definition-length-warning-threshold+)
+(defparameter +default-definition-length-error-threshold+
+  +strict-definition-length-error-threshold+)
+(defparameter +default-nesting-depth-warning-threshold+ 5)
+(defparameter +default-nesting-depth-error-threshold+ 7)
+(defparameter +default-max-branch-lines+ +strict-max-branch-lines+)
+(defparameter +default-max-branch-forms+ +strict-max-branch-forms+)
+(defparameter +default-max-inline-call-depth+ +strict-max-inline-call-depth+)
+
+(defparameter +advisory-definition-length-warning-threshold+
+  +strict-definition-length-warning-threshold+)
+(defparameter +advisory-definition-length-error-threshold+
+  +strict-definition-length-error-threshold+)
+(defparameter +advisory-nesting-depth-warning-threshold+ 6)
+(defparameter +advisory-nesting-depth-error-threshold+ 8)
+(defparameter +advisory-max-branch-lines+ +strict-max-branch-lines+)
+(defparameter +advisory-max-branch-forms+ +strict-max-branch-forms+)
+(defparameter +advisory-max-inline-call-depth+ +strict-max-inline-call-depth+)
+
+(defun profile-settings-plist (profile-name)
+  (cond ((string= profile-name "advisory")
+         (list :definition-length-enabled t
+               :definition-length-warning-threshold
+               +advisory-definition-length-warning-threshold+
+               :definition-length-error-threshold
+               +advisory-definition-length-error-threshold+
+               :nesting-depth-enabled t
+               :nesting-depth-warning-threshold
+               +advisory-nesting-depth-warning-threshold+
+               :nesting-depth-error-threshold
+               +advisory-nesting-depth-error-threshold+
+               :dense-branch-enabled t
+               :max-branch-lines +advisory-max-branch-lines+
+               :max-branch-forms +advisory-max-branch-forms+
+               :inline-call-chain-enabled t
+               :max-inline-call-depth +advisory-max-inline-call-depth+))
+        ((string= profile-name "default")
+         (list :definition-length-enabled t
+               :definition-length-warning-threshold
+               +default-definition-length-warning-threshold+
+               :definition-length-error-threshold
+               +default-definition-length-error-threshold+
+               :nesting-depth-enabled t
+               :nesting-depth-warning-threshold
+               +default-nesting-depth-warning-threshold+
+               :nesting-depth-error-threshold
+               +default-nesting-depth-error-threshold+
+               :dense-branch-enabled t
+               :max-branch-lines +default-max-branch-lines+
+               :max-branch-forms +default-max-branch-forms+
+               :inline-call-chain-enabled t
+               :max-inline-call-depth +default-max-inline-call-depth+))
+        ((string= profile-name "strict")
+         (list :definition-length-enabled t
+               :definition-length-warning-threshold
+               +strict-definition-length-warning-threshold+
+               :definition-length-error-threshold
+               +strict-definition-length-error-threshold+
+               :nesting-depth-enabled t
+               :nesting-depth-warning-threshold
+               +strict-nesting-depth-warning-threshold+
+               :nesting-depth-error-threshold
+               +strict-nesting-depth-error-threshold+
+               :dense-branch-enabled t
+               :max-branch-lines +strict-max-branch-lines+
+               :max-branch-forms +strict-max-branch-forms+
+               :inline-call-chain-enabled t
+               :max-inline-call-depth +strict-max-inline-call-depth+))
+        (t
+         (error "unknown clint profile: ~A" profile-name))))
 
 (defparameter +definition-length-rule-id+ "definition-length")
 (defparameter +nesting-depth-rule-id+ "nesting-depth")

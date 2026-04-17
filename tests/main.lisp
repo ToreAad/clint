@@ -53,6 +53,20 @@
 (defun json-object-field (object key)
   (nth-value 0 (clint::json-object-value object key)))
 
+(defun call-with-simulated-analyzer-runtime-failure (target-relative-path thunk)
+  (let* ((function-name 'clint/analyzer::analyze-parsed-forms)
+         (original (symbol-function function-name))
+         (target-path (fixture-namestring target-relative-path)))
+    (unwind-protect
+        (progn
+          (setf (symbol-function function-name)
+                (lambda (path source-index forms &rest args)
+                  (if (equal path target-path)
+                      (error "simulated analyzer runtime failure")
+                      (apply original path source-index forms args))))
+          (funcall thunk))
+      (setf (symbol-function function-name) original))))
+
 (test main-rejects-missing-inputs
   (multiple-value-bind (exit-code stdout stderr)
       (run-main-captured '())
@@ -66,6 +80,7 @@
     (is (= 0 exit-code))
     (is (search "Usage: clint [options] <file> [<file> ...]" stdout))
     (is (search "--format text|json" stdout))
+    (is (search "--profile advisory|default|strict" stdout))
     (is (search "Use `task run -- --help`" stdout))
     (is (string= "" stderr))))
 
@@ -83,6 +98,7 @@
     (is (search "clint quickstart" stdout))
     (is (search "1. ANALYZE A FILE" stdout))
     (is (search "2. USE JSON FOR TOOLS" stdout))
+    (is (search "Profiles: advisory, default, strict" stdout))
     (is (search "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain"
                 stdout))
     (is (string= "" stderr))))
@@ -136,7 +152,7 @@
     (is (search "hint: measured lines=9 forms=9; threshold lines=12 forms=8"
                 stdout))))
 
-(test main-emits-multiple-text-diagnostics-in-stable-order
+(test main-default-profile-reduces-nesting-noise
   (multiple-value-bind (exit-code stdout stderr)
       (run-main-captured (list (fixture-path "findings/overlapping-rules.lisp")))
     (let ((dense-pos
@@ -158,12 +174,41 @@
       (is (string= "" stderr))
       (is (and dense-pos
                inline-pos
-               nesting-pos
-               (< dense-pos inline-pos nesting-pos)))
+               (< dense-pos inline-pos)))
+      (is (null nesting-pos))
       (is (search "hint: measured lines=10 forms=10; threshold lines=12 forms=8"
                   stdout))
       (is (search "hint: measured depth=4; threshold depth=3"
                   stdout))
+      (is (not (search "[nesting-depth]" stdout))))))
+
+(test main-profile-strict-restores-nesting-diagnostic
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--profile"
+             "strict"
+             (fixture-path "findings/overlapping-rules.lisp")))
+    (let ((dense-pos
+            (search
+             (format nil "~A:3:5: warning [dense-branch] branch body is dense; consider moving branch logic into a named helper"
+                     (fixture-namestring "findings/overlapping-rules.lisp"))
+             stdout))
+          (inline-pos
+            (search
+             (format nil "~A:9:5: warning [inline-call-chain] expression chains multiple transformations inline; consider naming intermediate results"
+                     (fixture-namestring "findings/overlapping-rules.lisp"))
+             stdout))
+          (nesting-pos
+            (search
+             (format nil "~A:9:34: warning [nesting-depth] form is nested too deeply; consider extracting a helper or introducing intermediate bindings"
+                     (fixture-namestring "findings/overlapping-rules.lisp"))
+             stdout)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (and dense-pos
+               inline-pos
+               nesting-pos
+               (< dense-pos inline-pos nesting-pos)))
       (is (search "hint: measured depth=5; threshold warning=4 error=6"
                   stdout)))))
 
@@ -234,6 +279,7 @@
       (is (equal 1 (json-object-field item "column")))
       (is (equal "error" (json-object-field item "severity")))
       (is (equal "parse-error" (json-object-field item "rule_id")))
+      (is (equal "parse" (json-object-field item "failure_type")))
       (is (equal "unable to analyze file due to parse error"
                  (json-object-field item "message")))
       (is (equal 7 (json-object-field item "end_line")))
@@ -241,6 +287,112 @@
       (is (stringp (json-object-field item "explanation")))
       (is (not (nth-value 1 (clint::json-object-value item "measured"))))
       (is (not (nth-value 1 (clint::json-object-value item "threshold")))))))
+
+(test main-continues-after-reader-failure
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             (fixture-path "reader-errors/package-marker-without-symbol.lisp")
+             (fixture-path "findings/dense-branch.lisp")))
+    (let* ((json-array (parse-json-output stdout))
+           (items (clint::json-array-items json-array))
+           (rule-ids (mapcar (lambda (item)
+                               (json-object-field item "rule_id"))
+                             items)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 2 (length items)))
+      (is (member "reader-error" rule-ids :test #'equal))
+      (is (member "dense-branch" rule-ids :test #'equal)))))
+
+(test main-emits-reader-error-json-shape
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             (fixture-path "reader-errors/package-marker-without-symbol.lisp")))
+    (let* ((json-array (parse-json-output stdout))
+           (items (clint::json-array-items json-array))
+           (item (first items)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 1 (length items)))
+      (is (equal (fixture-namestring
+                  "reader-errors/package-marker-without-symbol.lisp")
+                 (json-object-field item "path")))
+      (is (typep (json-object-field item "line") 'integer))
+      (is (typep (json-object-field item "column") 'integer))
+      (is (equal "error" (json-object-field item "severity")))
+      (is (equal "reader-error" (json-object-field item "rule_id")))
+      (is (equal "reader" (json-object-field item "failure_type")))
+      (is (equal "unable to analyze file due to reader error"
+                 (json-object-field item "message")))
+      (is (stringp (json-object-field item "explanation"))))))
+
+(test main-wraps-analyzer-runtime-failure-into-text-diagnostic
+  (call-with-simulated-analyzer-runtime-failure
+   "clean/minimal.lisp"
+   (lambda ()
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-main-captured
+          (list (fixture-path "clean/minimal.lisp")))
+       (is (= 1 exit-code))
+       (is (string= "" stderr))
+       (is (search
+            (format nil "~A:1:1: error [analyzer-runtime-error] unable to analyze file due to analyzer runtime error"
+                    (fixture-namestring "clean/minimal.lisp"))
+            stdout))
+       (is (search "detail: simulated analyzer runtime failure" stdout))))))
+
+(test main-wraps-analyzer-runtime-failure-into-json-diagnostic
+  (call-with-simulated-analyzer-runtime-failure
+   "clean/minimal.lisp"
+   (lambda ()
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-main-captured
+          (list "--format"
+                "json"
+                (fixture-path "clean/minimal.lisp")))
+       (let* ((json-array (parse-json-output stdout))
+              (items (clint::json-array-items json-array))
+              (item (first items)))
+         (is (= 1 exit-code))
+         (is (string= "" stderr))
+         (is (= 1 (length items)))
+         (is (equal (fixture-namestring "clean/minimal.lisp")
+                    (json-object-field item "path")))
+         (is (equal 1 (json-object-field item "line")))
+         (is (equal 1 (json-object-field item "column")))
+         (is (equal "analyzer-runtime-error"
+                    (json-object-field item "rule_id")))
+         (is (equal "analyzer-runtime"
+                    (json-object-field item "failure_type")))
+         (is (equal "unable to analyze file due to analyzer runtime error"
+                    (json-object-field item "message")))
+         (is (equal "simulated analyzer runtime failure"
+                    (json-object-field item "explanation"))))))))
+
+(test main-continues-after-analyzer-runtime-failure
+  (call-with-simulated-analyzer-runtime-failure
+   "clean/minimal.lisp"
+   (lambda ()
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-main-captured
+          (list "--format"
+                "json"
+                (fixture-path "clean/minimal.lisp")
+                (fixture-path "findings/dense-branch.lisp")))
+       (let* ((json-array (parse-json-output stdout))
+              (items (clint::json-array-items json-array))
+              (rule-ids (mapcar (lambda (item)
+                                  (json-object-field item "rule_id"))
+                                items)))
+         (is (= 1 exit-code))
+         (is (string= "" stderr))
+         (is (= 2 (length items)))
+         (is (member "analyzer-runtime-error" rule-ids :test #'equal))
+         (is (member "dense-branch" rule-ids :test #'equal)))))))
 
 (test main-respects-fail-on-levels
   (multiple-value-bind (warning-exit warning-stdout warning-stderr)
@@ -292,6 +444,16 @@
     (is (string= "" stdout))
     (is (search "unknown or unsupported rule id" stderr))))
 
+(test main-rejects-unknown-profile
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--profile"
+             "loud"
+             (fixture-path "findings/dense-branch.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "invalid profile" stderr))))
+
 (test main-applies-config-precedence
   (multiple-value-bind (config-exit config-stdout config-stderr)
       (run-main-captured
@@ -317,6 +479,54 @@
     (is (string= "" cli-stderr))
     (is (search "threshold warning=25 error=50" cli-stdout))))
 
+(test main-applies-profile-from-config
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--config"
+             (fixture-path "config/explicit/profile-strict.json")
+             (fixture-path "findings/overlapping-rules.lisp")))
+    (is (= 1 exit-code))
+    (is (string= "" stderr))
+    (is (search "[nesting-depth]" stdout))
+    (is (search "threshold warning=4 error=6" stdout))))
+
+(test main-config-rule-override-wins-after-profile
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--config"
+             (fixture-path "config/explicit/profile-strict-nesting-override.json")
+             (fixture-path "findings/overlapping-rules.lisp")))
+    (is (= 1 exit-code))
+    (is (string= "" stderr))
+    (is (search "[dense-branch]" stdout))
+    (is (search "[inline-call-chain]" stdout))
+    (is (not (search "[nesting-depth]" stdout)))))
+
+(test main-cli-profile-overrides-config-profile
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--config"
+             (fixture-path "config/explicit/profile-strict.json")
+             "--profile"
+             "advisory"
+             (fixture-path "findings/nesting-depth-profile-default.lisp")))
+    (is (= 0 exit-code))
+    (is (string= "" stdout))
+    (is (string= "" stderr))))
+
+(test main-cli-threshold-override-wins-after-profile
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--profile"
+             "advisory"
+             "--max-nesting-depth"
+             "4"
+             (fixture-path "findings/nesting-depth.lisp")))
+    (is (= 1 exit-code))
+    (is (string= "" stderr))
+    (is (search "[nesting-depth]" stdout))
+    (is (search "threshold warning=4 error=8" stdout))))
+
 (test main-rejects-invalid-configs
   (flet ((assert-invalid-config (config-relative-path expected-fragment)
            (multiple-value-bind (exit-code stdout stderr)
@@ -329,7 +539,8 @@
              (is (search expected-fragment stderr)))))
     (assert-invalid-config "config/invalid/malformed.json" "malformed JSON")
     (assert-invalid-config "config/invalid/unknown-key.json" "unknown key")
-    (assert-invalid-config "config/invalid/bad-value.json" "must be a non-negative integer")))
+    (assert-invalid-config "config/invalid/bad-value.json" "must be a non-negative integer")
+    (assert-invalid-config "config/invalid/bad-profile.json" "invalid explicit config.profile")))
 
 (test main-rejects-missing-explicit-config
   (multiple-value-bind (exit-code stdout stderr)
@@ -470,9 +681,33 @@
     (is (equal '(:warning 10 :error 20)
                (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
 
-(test analyzer-entrypoint-emits-nesting-depth-diagnostic
+(test analyzer-entrypoint-default-profile-suppresses-shallower-nesting
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/overlapping-rules.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result)))
+    (is (null (find-diagnostic "nesting-depth" diagnostics)))))
+
+(test analyzer-entrypoint-default-profile-emits-nesting-depth-diagnostic
   (let* ((result (clint/analyzer:analyze-file
                   (fixture-path "findings/nesting-depth.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result))
+         (diagnostic (find-diagnostic "nesting-depth" diagnostics))
+         (span (clint/analyzer:analysis-diagnostic-span diagnostic)))
+    (is (= 1 (length diagnostics)))
+    (is (not (null diagnostic)))
+    (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
+    (is (= 7 (clint/analyzer:source-span-start-line span)))
+    (is (= 15 (clint/analyzer:source-span-start-column span)))
+    (is (equal '(:depth 6)
+               (clint/analyzer:analysis-diagnostic-measured diagnostic)))
+    (is (equal '(:warning 5 :error 7)
+               (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
+
+(test analyzer-entrypoint-emits-nesting-depth-diagnostic-with-strict-thresholds
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/nesting-depth.lisp")
+                  :nesting-depth-warning-threshold 4
+                  :nesting-depth-error-threshold 6))
          (diagnostics (clint/analyzer:analysis-result-diagnostics result))
          (diagnostic (find-diagnostic "nesting-depth" diagnostics))
          (span (clint/analyzer:analysis-diagnostic-span diagnostic)))
@@ -564,11 +799,14 @@
          (diagnostic (first diagnostics))
          (span (clint/analyzer:analysis-diagnostic-span diagnostic)))
     (is (clint/analyzer:analysis-result-parse-failed-p result))
+    (is (eq :parse (clint/analyzer:analysis-result-failure-type result)))
     (is (null (clint/analyzer:analysis-result-forms result)))
     (is (= 1 (length diagnostics)))
     (is (equal (fixture-namestring "parse-errors/partial-then-broken.lisp")
                (clint/analyzer:analysis-diagnostic-path diagnostic)))
     (is (eq :error (clint/analyzer:analysis-diagnostic-severity diagnostic)))
+    (is (eq :parse
+            (clint/analyzer:analysis-diagnostic-failure-type diagnostic)))
     (is (equal "parse-error"
                (clint/analyzer:analysis-diagnostic-rule-id diagnostic)))
     (is (equal "unable to analyze file due to parse error"
@@ -577,6 +815,57 @@
     (is (= 7 (clint/analyzer:source-span-start-line span)))
     (is (= 1 (clint/analyzer:source-span-start-column span)))))
 
+(test analyzer-entrypoint-returns-deterministic-reader-diagnostic
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path
+                   "reader-errors/package-marker-without-symbol.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result))
+         (diagnostic (first diagnostics))
+         (span (clint/analyzer:analysis-diagnostic-span diagnostic)))
+    (is (clint/analyzer:analysis-result-parse-failed-p result))
+    (is (eq :reader (clint/analyzer:analysis-result-failure-type result)))
+    (is (null (clint/analyzer:analysis-result-forms result)))
+    (is (= 1 (length diagnostics)))
+    (is (equal (fixture-namestring
+                "reader-errors/package-marker-without-symbol.lisp")
+               (clint/analyzer:analysis-diagnostic-path diagnostic)))
+    (is (eq :error (clint/analyzer:analysis-diagnostic-severity diagnostic)))
+    (is (eq :reader
+            (clint/analyzer:analysis-diagnostic-failure-type diagnostic)))
+    (is (equal "reader-error"
+               (clint/analyzer:analysis-diagnostic-rule-id diagnostic)))
+    (is (equal "unable to analyze file due to reader error"
+               (clint/analyzer:analysis-diagnostic-message diagnostic)))
+    (is (stringp (clint/analyzer:analysis-diagnostic-explanation diagnostic)))
+    (is (not (null span)))
+    (is (typep (clint/analyzer:source-span-start-line span) 'integer))
+    (is (typep (clint/analyzer:source-span-start-column span) 'integer))))
+
+(test analyzer-entrypoint-wraps-runtime-failure-into-diagnostic
+  (call-with-simulated-analyzer-runtime-failure
+   "clean/minimal.lisp"
+   (lambda ()
+     (let* ((result (clint/analyzer:analyze-file
+                     (fixture-path "clean/minimal.lisp")))
+            (diagnostics (clint/analyzer:analysis-result-diagnostics result))
+            (diagnostic (first diagnostics)))
+       (is (not (clint/analyzer:analysis-result-parse-failed-p result)))
+       (is (eq :analyzer-runtime
+               (clint/analyzer:analysis-result-failure-type result)))
+       (is (= 1 (length diagnostics)))
+       (is (equal (fixture-namestring "clean/minimal.lisp")
+                  (clint/analyzer:analysis-diagnostic-path diagnostic)))
+       (is (eq :error (clint/analyzer:analysis-diagnostic-severity diagnostic)))
+       (is (eq :analyzer-runtime
+               (clint/analyzer:analysis-diagnostic-failure-type diagnostic)))
+       (is (equal "analyzer-runtime-error"
+                  (clint/analyzer:analysis-diagnostic-rule-id diagnostic)))
+       (is (equal "unable to analyze file due to analyzer runtime error"
+                  (clint/analyzer:analysis-diagnostic-message diagnostic)))
+       (is (equal "simulated analyzer runtime failure"
+                  (clint/analyzer:analysis-diagnostic-explanation diagnostic)))
+       (is (null (clint/analyzer:analysis-diagnostic-span diagnostic)))))))
+
 (test analyzer-entrypoint-signals-on-missing-file
   (signals error
     (clint/analyzer:analyze-file "tests/fixtures/missing-file.lisp")))
@@ -584,7 +873,11 @@
 (test fixture-layout
   (is (probe-file (fixture-path "clean/minimal.lisp")))
   (is (probe-file (fixture-path "config/explicit/definition-length-30.json")))
+  (is (probe-file (fixture-path "config/explicit/profile-strict.json")))
+  (is (probe-file
+       (fixture-path "config/explicit/profile-strict-nesting-override.json")))
   (is (probe-file (fixture-path "config/invalid/bad-value.json")))
+  (is (probe-file (fixture-path "config/invalid/bad-profile.json")))
   (is (probe-file (fixture-path "config/invalid/malformed.json")))
   (is (probe-file (fixture-path "config/invalid/unknown-key.json")))
   (is (probe-file (fixture-path "config/project-config/.clint.json")))
@@ -593,11 +886,14 @@
   (is (probe-file (fixture-path "clean/multiple-forms.lisp")))
   (is (probe-file (fixture-path "clean/quoted-nesting-skip.lisp")))
   (is (probe-file (fixture-path "findings/dense-branch.lisp")))
+  (is (probe-file
+       (fixture-path "reader-errors/package-marker-without-symbol.lisp")))
   (is (probe-file (fixture-path "findings/definition-and-nesting-overlap.lisp")))
   (is (probe-file (fixture-path "findings/definition-length-defmacro.lisp")))
   (is (probe-file (fixture-path "findings/definition-length-warning.lisp")))
   (is (probe-file (fixture-path "findings/inline-call-chain.lisp")))
   (is (probe-file (fixture-path "findings/nesting-depth.lisp")))
+  (is (probe-file (fixture-path "findings/nesting-depth-profile-default.lisp")))
   (is (probe-file (fixture-path "findings/nested-example.lisp")))
   (is (probe-file (fixture-path "findings/overlapping-rules.lisp")))
   (is (probe-file (fixture-path "parse-errors/unbalanced.lisp")))

@@ -1,0 +1,9 @@
+{
+  "profile": "strict",
+  "rules": {
+    "nesting-depth": {
+      "warning_threshold": 8,
+      "error_threshold": 10
+    }
+  }
+}

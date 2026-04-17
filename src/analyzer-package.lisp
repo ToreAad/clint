@@ -10,6 +10,7 @@
    #:analysis-result-forms
    #:analysis-result-diagnostics
    #:analysis-result-parse-failed-p
+   #:analysis-result-failure-type
 
    #:parsed-form
    #:parsed-form-p
@@ -36,4 +37,5 @@
    #:analysis-diagnostic-explanation
    #:analysis-diagnostic-suggestion
    #:analysis-diagnostic-measured
-   #:analysis-diagnostic-threshold))
+   #:analysis-diagnostic-threshold
+   #:analysis-diagnostic-failure-type))

@@ -13,14 +13,19 @@ The locked first-release analyzer contract lives in `docs/analyzer-contract.md`.
 - `dense-branch`
 - `inline-call-chain`
 
-Default thresholds:
+Built-in profiles:
 
-- `definition-length`: warning at 30 lines, error at 50 lines
-- `nesting-depth`: warning at depth 4, error at depth 6
-- `dense-branch`: warning when a branch exceeds 12 lines or 8 forms
-- `inline-call-chain`: warning when inline call depth exceeds 3
+- `default`:
+  - `definition-length`: warning at 30 lines, error at 50 lines
+  - `nesting-depth`: warning at depth 5, error at 7
+  - `dense-branch`: warning when a branch exceeds 12 lines or 8 forms
+  - `inline-call-chain`: warning when inline call depth exceeds 3
+- `advisory`: same as `default`, except `nesting-depth` warns at 6 and errors at 8
+- `strict`: same as `default`, except `nesting-depth` warns at 4 and errors at 6
 
-Parse failures are reported as `parse-error` diagnostics for the affected file. Analysis stops for that file at the first parse failure and continues for later input files.
+The shipped product default is the `default` profile.
+
+Parse, reader, and analyzer-runtime failures are reported as `parse-error`, `reader-error`, or `analyzer-runtime-error` diagnostics for the affected file. Parse- and reader-stage failures stop analysis for that file immediately, while multi-file runs continue for later input files when repository reality allows it.
 
 ## Prerequisites
 
@@ -108,6 +113,7 @@ Supported CLI controls:
 
 - `--format text|json`
 - `--fail-on note|warning|error|none`
+- `--profile advisory|default|strict`
 - `--max-function-lines N`
 - `--max-nesting-depth N`
 - `--max-branch-lines N`
@@ -121,6 +127,7 @@ Examples:
 
 ```powershell
 task run -- --fail-on error tests\fixtures\findings\dense-branch.lisp
+task run -- --profile strict tests\fixtures\findings\overlapping-rules.lisp
 task run -- --disable dense-branch tests\fixtures\findings\overlapping-rules.lisp
 task run -- --max-function-lines 25 tests\fixtures\findings\definition-length-warning.lisp
 ```
@@ -152,12 +159,17 @@ Optional fields when they apply:
 
 - `end_line`
 - `end_column`
+- `failure_type`
 - `explanation`
 - `suggestion`
 - `measured`
 - `threshold`
 
-`parse-error` diagnostics include an `explanation` field and usually omit `measured` and `threshold`.
+Failure diagnostics use `rule_id` values `parse-error`, `reader-error`, or `analyzer-runtime-error`.
+
+`failure_type` is present on failure diagnostics with one of: `parse`, `reader`, or `analyzer-runtime`.
+
+Failure diagnostics include an `explanation` field and usually omit `measured` and `threshold`.
 
 ## Configuration
 
@@ -173,6 +185,7 @@ Config files use JSON. Example:
 
 ```json
 {
+  "profile": "default",
   "format": "json",
   "fail_on": "warning",
   "rules": {
@@ -199,14 +212,19 @@ Config files use JSON. Example:
 }
 ```
 
+Within one config file, `profile` applies before any explicit `rules` overrides in that same file.
+
+On the CLI, `--profile` applies before later `--enable`, `--disable`, and `--max-*` overrides.
+
 Representative override flow:
 
 ```powershell
-task run -- --config tests\fixtures\config\explicit\definition-length-30.json tests\fixtures\findings\definition-length-warning.lisp
-task run -- --config tests\fixtures\config\explicit\definition-length-30.json --max-function-lines 25 tests\fixtures\findings\definition-length-warning.lisp
+task run -- --config tests\fixtures\config\explicit\profile-strict.json tests\fixtures\findings\overlapping-rules.lisp
+task run -- --config tests\fixtures\config\explicit\profile-strict.json --profile advisory tests\fixtures\findings\nesting-depth-profile-default.lisp
+task run -- --profile advisory --max-nesting-depth 4 tests\fixtures\findings\nesting-depth.lisp
 ```
 
-In that sequence, the explicit config sets the warning threshold to `30`, and the later CLI flag overrides it to `25`.
+In that sequence, the explicit config selects the `strict` profile, the later CLI profile overrides it with `advisory`, and the final invocation shows that `--max-nesting-depth` still overrides the selected profile's warning threshold.
 
 ## Editor And Agent Workflows
 
@@ -232,6 +250,7 @@ Commands used regularly in this repository:
 task test
 task run -- tests\fixtures\clean\minimal.lisp
 task run -- tests\fixtures\findings\overlapping-rules.lisp
+task run -- --profile strict tests\fixtures\findings\overlapping-rules.lisp
 task run -- --format json tests\fixtures\parse-errors\partial-then-broken.lisp tests\fixtures\findings\dense-branch.lisp
 task debug -- tests\fixtures\clean\minimal.lisp
 ```

@@ -56,6 +56,33 @@
         (write-plist-pairs stream threshold))
       (terpri stream))))
 
+(defun collapse-whitespace (string)
+  (string-trim
+   '(#\Space #\Tab #\Newline #\Return #\Page)
+   (with-output-to-string (stream)
+     (loop with saw-whitespace = nil
+           for character across string
+           do (if (find character '(#\Space #\Tab #\Newline #\Return #\Page)
+                        :test #'char=)
+                  (unless saw-whitespace
+                    (write-char #\Space stream)
+                    (setf saw-whitespace t))
+                  (progn
+                    (write-char character stream)
+                    (setf saw-whitespace nil)))))))
+
+(defun write-diagnostic-detail (stream diagnostic)
+  (let ((explanation (clint/analyzer:analysis-diagnostic-explanation diagnostic)))
+    (when explanation
+      (format stream "  detail: ~A~%" (collapse-whitespace explanation)))))
+
+(defun failure-type-string (failure-type)
+  (when failure-type
+    (ecase failure-type
+      (:parse "parse")
+      (:reader "reader")
+      (:analyzer-runtime "analyzer-runtime"))))
+
 (defun render-text-diagnostics (diagnostics &optional (stream *standard-output*))
   (dolist (diagnostic diagnostics)
     (let ((span (clint/analyzer:analysis-diagnostic-span diagnostic)))
@@ -67,6 +94,7 @@
                (clint/analyzer:analysis-diagnostic-severity diagnostic))
               (clint/analyzer:analysis-diagnostic-rule-id diagnostic)
               (clint/analyzer:analysis-diagnostic-message diagnostic)))
+    (write-diagnostic-detail stream diagnostic)
     (write-diagnostic-hint stream diagnostic))
   (finish-output stream))
 
@@ -88,8 +116,14 @@
                           (clint/analyzer:analysis-diagnostic-severity diagnostic)))
                    (cons "rule_id"
                          (clint/analyzer:analysis-diagnostic-rule-id diagnostic))
+                   (cons "failure_type"
+                         (failure-type-string
+                          (clint/analyzer:analysis-diagnostic-failure-type
+                           diagnostic)))
                    (cons "message"
                          (clint/analyzer:analysis-diagnostic-message diagnostic)))))
+    (setf entries
+          (remove nil entries :key #'cdr))
     (when (and span (clint/analyzer:source-span-end-line span))
       (setf entries
             (append entries

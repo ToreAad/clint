@@ -30,30 +30,27 @@
                             (eclector.base:range-length condition))))
         (make-source-span-from-offsets source-index start-offset end-offset)))))
 
-(defun parse-failure-diagnostic (path source-index condition)
-  (make-analysis-diagnostic
-   :path path
-   :span (parse-diagnostic-span source-index condition)
-   :severity :error
-   :rule-id "parse-error"
-   :message "unable to analyze file due to parse error"
-   :explanation (princ-to-string condition)
-   :suggestion nil
-   :measured nil
-   :threshold nil))
+(defun parse-failure-diagnostic (path source-index failure-type condition)
+  (make-analysis-failure-diagnostic
+   path
+   failure-type
+   (princ-to-string condition)
+   :span (parse-diagnostic-span source-index condition)))
 
 (defun parse-top-level-forms (path source-index content)
   (let ((client (make-parser-client))
         (end-of-input (gensym "EOF"))
         (forms '()))
     (labels ((finish-success ()
-               (values (nreverse forms) '() nil))
-             (finish-parse-failure (condition)
+               (values (nreverse forms) '() nil nil))
+             (finish-parse-failure (failure-type condition)
                (values '()
                        (list (parse-failure-diagnostic path
                                                       source-index
+                                                      failure-type
                                                       condition))
-                       t)))
+                       t
+                       failure-type)))
       (handler-case
           (with-input-from-string (stream content)
             (loop
@@ -68,6 +65,6 @@
                                                (cst:source result)))
                       forms))))
         (eclector.base:end-of-file (condition)
-          (finish-parse-failure condition))
+          (finish-parse-failure :parse condition))
         (eclector.base:stream-position-reader-error (condition)
-          (finish-parse-failure condition))))))
+          (finish-parse-failure :reader condition))))))

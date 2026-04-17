@@ -19,13 +19,15 @@
   explanation
   suggestion
   measured
-  threshold)
+  threshold
+  failure-type)
 
 (defstruct analysis-result
   path
   forms
   diagnostics
-  parse-failed-p)
+  parse-failed-p
+  failure-type)
 
 (defstruct (source-index
             (:constructor %make-source-index (content line-starts)))
@@ -77,3 +79,33 @@
     (make-source-span-from-offsets source-index
                                    (car source-range)
                                    (cdr source-range))))
+
+(defun analysis-failure-rule-id (failure-type)
+  (ecase failure-type
+    (:parse "parse-error")
+    (:reader "reader-error")
+    (:analyzer-runtime "analyzer-runtime-error")))
+
+(defun analysis-failure-message (failure-type)
+  (ecase failure-type
+    (:parse "unable to analyze file due to parse error")
+    (:reader "unable to analyze file due to reader error")
+    (:analyzer-runtime
+     "unable to analyze file due to analyzer runtime error")))
+
+(defun analysis-failure-parse-stage-p (failure-type)
+  (member failure-type '(:parse :reader) :test #'eq))
+
+(defun make-analysis-failure-diagnostic (path failure-type explanation
+                                         &key span)
+  (make-analysis-diagnostic
+   :path path
+   :span span
+   :severity :error
+   :rule-id (analysis-failure-rule-id failure-type)
+   :message (analysis-failure-message failure-type)
+   :explanation explanation
+   :suggestion nil
+   :measured nil
+   :threshold nil
+   :failure-type failure-type))

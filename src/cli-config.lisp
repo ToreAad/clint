@@ -8,6 +8,7 @@
     (write-string (cli-usage-error-message condition) stream)))
 
 (defstruct cli-settings
+  (profile "default")
   (output-format "text")
   (fail-on "warning")
   (definition-length-enabled t)
@@ -32,6 +33,7 @@
   input-paths
   explicit-config-path
   enable-disable-operations
+  profile
   output-format
   fail-on
   definition-length-warning-threshold
@@ -50,6 +52,7 @@
 (defparameter +quickstart-command+ "quickstart")
 (defparameter +known-output-formats+ '("text" "json"))
 (defparameter +known-fail-on-levels+ '("note" "warning" "error" "none"))
+(defparameter +known-profile-names+ clint/analyzer::+known-profile-names+)
 (defparameter *project-config-file-name* ".clint.json")
 (defparameter *user-config-appdata-override* nil)
 (defparameter *config-current-directory-override* nil)
@@ -83,6 +86,11 @@
                  allowed-values))
   value)
 
+(defun ensure-known-profile-name (profile-name &key (description "profile"))
+  (ensure-member-value (string-downcase (stringify-argument profile-name))
+                       +known-profile-names+
+                       description))
+
 (defun parse-non-negative-integer (token description)
   (let* ((text (stringify-argument token))
          (value (handler-case
@@ -112,6 +120,36 @@
       (merge-pathnames #p"clint/config.json"
                        (uiop:ensure-directory-pathname appdata)))))
 
+(defun apply-cli-settings-profile (settings profile-name)
+  (let* ((normalized-profile
+           (ensure-known-profile-name profile-name))
+         (profile-settings
+           (clint/analyzer::profile-settings-plist normalized-profile)))
+    (setf (cli-settings-profile settings) normalized-profile
+          (cli-settings-definition-length-enabled settings)
+          (getf profile-settings :definition-length-enabled)
+          (cli-settings-definition-length-warning-threshold settings)
+          (getf profile-settings :definition-length-warning-threshold)
+          (cli-settings-definition-length-error-threshold settings)
+          (getf profile-settings :definition-length-error-threshold)
+          (cli-settings-nesting-depth-enabled settings)
+          (getf profile-settings :nesting-depth-enabled)
+          (cli-settings-nesting-depth-warning-threshold settings)
+          (getf profile-settings :nesting-depth-warning-threshold)
+          (cli-settings-nesting-depth-error-threshold settings)
+          (getf profile-settings :nesting-depth-error-threshold)
+          (cli-settings-dense-branch-enabled settings)
+          (getf profile-settings :dense-branch-enabled)
+          (cli-settings-max-branch-lines settings)
+          (getf profile-settings :max-branch-lines)
+          (cli-settings-max-branch-forms settings)
+          (getf profile-settings :max-branch-forms)
+          (cli-settings-inline-call-chain-enabled settings)
+          (getf profile-settings :inline-call-chain-enabled)
+          (cli-settings-max-inline-call-depth settings)
+          (getf profile-settings :max-inline-call-depth)))
+  settings)
+
 (defun cli-settings-rule-enabled-p (settings rule-id)
   (cond ((string= rule-id clint/analyzer::+definition-length-rule-id+)
          (cli-settings-definition-length-enabled settings))
@@ -122,6 +160,10 @@
         ((string= rule-id clint/analyzer::+inline-call-chain-rule-id+)
          (cli-settings-inline-call-chain-enabled settings))
         ((string= rule-id "parse-error")
+         t)
+        ((string= rule-id "reader-error")
+         t)
+        ((string= rule-id "analyzer-runtime-error")
          t)
         (t
          nil)))
@@ -159,6 +201,7 @@
                    ((and parsing-options-p
                          (null (cli-arguments-input-paths result))
                          (null (cli-arguments-enable-disable-operations result))
+                         (null (cli-arguments-profile result))
                          (null (cli-arguments-output-format result))
                          (null (cli-arguments-fail-on result))
                          (null (cli-arguments-explicit-config-path result))
@@ -190,6 +233,11 @@
                                                                  argument))
                               +known-fail-on-levels+
                               "fail-on level")))
+                      ((string= argument "--profile")
+                       (setf (cli-arguments-profile result)
+                             (ensure-known-profile-name
+                              (require-argument (incf index) argument)
+                              :description "profile")))
                       ((string= argument "--config")
                        (setf (cli-arguments-explicit-config-path result)
                              (require-argument (incf index) argument)))
@@ -343,7 +391,7 @@
 
 (defun merge-config-object-into-settings (settings value description)
   (let ((object (ensure-json-object-with-keys value
-                                              '("format" "fail_on" "rules")
+                                              '("format" "fail_on" "profile" "rules")
                                               description)))
     (multiple-value-bind (output-format presentp)
         (json-object-value object "format")
@@ -359,6 +407,14 @@
               (json-string-value fail-on
                                  +known-fail-on-levels+
                                  (format nil "~A.fail_on" description)))))
+    (multiple-value-bind (profile presentp)
+        (json-object-value object "profile")
+      (when presentp
+        (apply-cli-settings-profile settings
+                                    (json-string-value
+                                     profile
+                                     +known-profile-names+
+                                     (format nil "~A.profile" description)))))
     (multiple-value-bind (rules presentp)
         (json-object-value object "rules")
       (when presentp
@@ -397,6 +453,9 @@
   settings)
 
 (defun apply-cli-overrides (settings cli-arguments)
+  (when (cli-arguments-profile cli-arguments)
+    (apply-cli-settings-profile settings
+                                (cli-arguments-profile cli-arguments)))
   (when (cli-arguments-output-format cli-arguments)
     (setf (cli-settings-output-format settings)
           (cli-arguments-output-format cli-arguments)))
@@ -426,6 +485,7 @@
 
 (defun resolve-cli-settings (cli-arguments)
   (let ((settings (make-cli-settings)))
+    (apply-cli-settings-profile settings "default")
     (let ((user-config (user-config-path))
           (project-config (project-config-path))
           (explicit-config (cli-arguments-explicit-config-path cli-arguments)))

@@ -44,3 +44,11 @@
 {"type":"link","ts":"2026-04-17T20:05:08.143915Z","data":{"from_id":"NYGGKI","to_id":"3G3MVO","type":"depends"}}
 {"type":"link","ts":"2026-04-17T20:05:08.143915Z","data":{"from_id":"USRQ5M","to_id":"3G3MVO","type":"depends"}}
 {"type":"link","ts":"2026-04-17T20:05:08.143915Z","data":{"from_id":"N5KEM2","to_id":"3G3MVO","type":"depends"}}
+{"type":"claim","ts":"2026-04-17T20:22:07.3380823Z","data":{"id":"3G3MVO","agent_id":"gpt-5-codex@codex","ts":"2026-04-17T20:22:07.3380823Z"}}
+{"type":"state","ts":"2026-04-17T20:22:07.3380823Z","data":{"id":"3G3MVO","state":"doing","ts":"2026-04-17T20:22:07.3380823Z"}}
+{"type":"result","ts":"2026-04-17T20:38:30.2026011Z","data":{"task_id":"3G3MVO","summary":"Per-file parse, reader, and runtime diagnostics with JSON failure_type and passing regression tests.","path":"src\\analyzer.lisp","sha256_at_attach":"e40d8f01b98649c38348d01ab9b5a9c2e9d08aca863ca2b4fccb668b24b34528","mtime_at_attach":"2026-04-17T20:29:33.6607121Z","git_commit_at_attach":"39d045dd8a25db47767daf1c2db567dc3ba3c68c","ts":"2026-04-17T20:38:30.2026011Z"}}
+{"type":"state","ts":"2026-04-17T20:38:30.2144154Z","data":{"id":"3G3MVO","state":"done","ts":"2026-04-17T20:38:30.2144154Z"}}
+{"type":"claim","ts":"2026-04-17T21:00:34.2714266Z","data":{"id":"EGTVF3","agent_id":"gpt-5-codex@codex","ts":"2026-04-17T21:00:34.2714266Z"}}
+{"type":"state","ts":"2026-04-17T21:00:34.2714266Z","data":{"id":"EGTVF3","state":"doing","ts":"2026-04-17T21:00:34.2714266Z"}}
+{"type":"result","ts":"2026-04-17T21:07:26.4622367Z","data":{"task_id":"EGTVF3","summary":"Added advisory/default/strict profiles with retuned nesting defaults and regression coverage","path":"src\\cli-config.lisp","sha256_at_attach":"6f58d5a16a3174c52a0f7f21e12a18d0c3d5466ad573288de1a60dd1118b585a","mtime_at_attach":"2026-04-17T21:02:24.0566764Z","git_commit_at_attach":"39d045dd8a25db47767daf1c2db567dc3ba3c68c","ts":"2026-04-17T21:07:26.4622367Z"}}
+{"type":"state","ts":"2026-04-17T21:07:26.4762994Z","data":{"id":"EGTVF3","state":"done","ts":"2026-04-17T21:07:26.4762994Z"}}
