@@ -31,6 +31,9 @@
   help-requested-p
   quickstart-requested-p
   input-paths
+  include-globs
+  exclude-globs
+  git-tracked-p
   explicit-config-path
   enable-disable-operations
   profile
@@ -53,6 +56,9 @@
 (defparameter +known-output-formats+ '("text" "grouped-text" "json"))
 (defparameter +known-fail-on-levels+ '("note" "warning" "error" "none"))
 (defparameter +known-profile-names+ clint/analyzer::+known-profile-names+)
+(defparameter +discoverable-source-types+ '("lisp" "asd"))
+(defparameter +built-in-ignored-directory-names+
+  '(".git" ".qlot" ".ergo" ".serena" "vendor" "node_modules"))
 (defparameter *project-config-file-name* ".clint.json")
 (defparameter *user-config-appdata-override* nil)
 (defparameter *config-current-directory-override* nil)
@@ -186,6 +192,9 @@
         (result (make-cli-arguments :help-requested-p nil
                                     :quickstart-requested-p nil
                                     :input-paths '()
+                                    :include-globs '()
+                                    :exclude-globs '()
+                                    :git-tracked-p nil
                                     :enable-disable-operations '()))
         (parsing-options-p t))
     (labels ((require-argument (index option)
@@ -205,6 +214,9 @@
                          (null (cli-arguments-output-format result))
                          (null (cli-arguments-fail-on result))
                          (null (cli-arguments-explicit-config-path result))
+                         (null (cli-arguments-include-globs result))
+                         (null (cli-arguments-exclude-globs result))
+                         (not (cli-arguments-git-tracked-p result))
                          (null (cli-arguments-definition-length-warning-threshold result))
                          (null (cli-arguments-nesting-depth-warning-threshold result))
                          (null (cli-arguments-max-branch-lines result))
@@ -241,6 +253,14 @@
                       ((string= argument "--config")
                        (setf (cli-arguments-explicit-config-path result)
                              (require-argument (incf index) argument)))
+                      ((string= argument "--include")
+                       (push (require-argument (incf index) argument)
+                             (cli-arguments-include-globs result)))
+                      ((string= argument "--exclude")
+                       (push (require-argument (incf index) argument)
+                             (cli-arguments-exclude-globs result)))
+                      ((string= argument "--git-tracked")
+                       (setf (cli-arguments-git-tracked-p result) t))
                       ((string= argument "--enable")
                        (push (cons :enable
                                    (ensure-known-rule-id
@@ -284,15 +304,20 @@
                     (push argument (cli-arguments-input-paths result)))))))
     (setf (cli-arguments-input-paths result)
           (nreverse (cli-arguments-input-paths result))
+          (cli-arguments-include-globs result)
+          (nreverse (cli-arguments-include-globs result))
+          (cli-arguments-exclude-globs result)
+          (nreverse (cli-arguments-exclude-globs result))
           (cli-arguments-enable-disable-operations result)
           (nreverse (cli-arguments-enable-disable-operations result)))
     (when (and (cli-arguments-quickstart-requested-p result)
                (cli-arguments-input-paths result))
-      (usage-error "quickstart does not accept input file paths"))
+      (usage-error "quickstart does not accept input paths"))
     (when (and (not (cli-arguments-help-requested-p result))
                (not (cli-arguments-quickstart-requested-p result))
-               (null (cli-arguments-input-paths result)))
-      (usage-error "expected at least one input file path"))
+               (null (cli-arguments-input-paths result))
+               (not (cli-arguments-git-tracked-p result)))
+      (usage-error "expected at least one input path or --git-tracked"))
     result))
 
 (defun ensure-json-object-with-keys (value allowed-keys description)
@@ -496,17 +521,188 @@
         (load-config-layer settings explicit-config "explicit config" nil)))
     (apply-cli-overrides settings cli-arguments)))
 
-(defun validate-input-path (path)
+(defun current-working-directory ()
+  (current-config-directory))
+
+(defun normalized-path-string (path-designator)
+  (let ((string (string-downcase (stringify-argument path-designator))))
+    (substitute #\/ #\\ string)))
+
+(defun discoverable-source-path-p (path)
+  (let ((pathname (pathname path)))
+    (let ((type (pathname-type pathname)))
+      (and type
+           (member (string-downcase type)
+                   +discoverable-source-types+
+                   :test #'string=)))))
+
+(defun directory-basename (path)
+  (let* ((text (normalized-path-string path))
+         (trimmed (string-right-trim "/" text))
+         (position (position #\/ trimmed :from-end t)))
+    (if position
+        (subseq trimmed (1+ position))
+        trimmed)))
+
+(defun built-in-ignored-directory-p (path)
+  (member (directory-basename path)
+          +built-in-ignored-directory-names+
+          :test #'string=))
+
+(defun path-in-ignored-directory-p (path)
+  (let ((segments (remove "" (uiop:split-string (normalized-path-string path)
+                                                :separator
+                                                (string #\/))
+                         :test #'string=)))
+    (some (lambda (segment)
+            (member segment +built-in-ignored-directory-names+ :test #'string=))
+          (butlast segments))))
+
+(defun sort-paths (paths)
+  (stable-sort (copy-list paths)
+               #'string<
+               :key #'namestring))
+
+(defun recursive-discover-source-files (directory)
+  (let ((resolved-directory (uiop:ensure-directory-pathname directory)))
+    (unless (built-in-ignored-directory-p resolved-directory)
+      (let ((files
+              (remove-if-not #'discoverable-source-path-p
+                             (uiop:directory-files resolved-directory)))
+            (children
+              (mapcan #'recursive-discover-source-files
+                      (sort-paths (uiop:subdirectories resolved-directory)))))
+        (append (sort-paths files)
+                children)))))
+
+(defun run-program-output-string (command directory)
+  (string-trim '(#\Space #\Tab #\Newline #\Return)
+               (uiop:run-program command
+                                 :directory directory
+                                 :output :string
+                                 :error-output :string)))
+
+(defun maybe-git-worktree-root (directory)
+  (handler-case
+      (let ((output (run-program-output-string
+                     '("git" "rev-parse" "--show-toplevel")
+                     directory)))
+        (when (> (length output) 0)
+          (uiop:ensure-directory-pathname output)))
+    (error ()
+      nil)))
+
+(defun git-worktree-root-or-lose (directory)
+  (or (maybe-git-worktree-root directory)
+      (usage-error "tracked-file selection requires Git and a Git worktree: --git-tracked")))
+
+(defun git-tracked-source-files (directory)
+  (let* ((root (git-worktree-root-or-lose directory))
+         (output (run-program-output-string '("git" "ls-files") root)))
+    (remove-if-not #'discoverable-source-path-p
+                   (mapcar (lambda (relative-path)
+                             (namestring
+                              (merge-pathnames relative-path root)))
+                           (remove-if #'path-in-ignored-directory-p
+                                      (remove "" (uiop:split-string output
+                                                                    :separator
+                                                                    (string #\Newline))
+                                              :test #'string=))))))
+
+(defun explicit-input-path-or-lose (path)
   (let* ((raw-path (stringify-argument path))
          (resolved-path (probe-file raw-path)))
-    (cond
-      ((null resolved-path)
-       (usage-error "input file not found: ~A" raw-path))
-      ((uiop:directory-pathname-p resolved-path)
-       (usage-error "input path must be a file, not a directory: ~A" raw-path))
-      (t
-       (namestring resolved-path)))))
+    (unless resolved-path
+      (usage-error "input path not found: ~A" raw-path))
+    resolved-path))
 
-(defun validated-input-paths (cli-arguments)
-  (mapcar #'validate-input-path
-          (cli-arguments-input-paths cli-arguments)))
+(defun glob-match-p (pattern path)
+  (let* ((normalized-pattern (normalized-path-string pattern))
+         (normalized-path (normalized-path-string path))
+         (memo (make-hash-table :test #'equal)))
+    (labels ((match-at (pattern-index path-index)
+               (or (gethash (cons pattern-index path-index) memo)
+                   (setf (gethash (cons pattern-index path-index) memo)
+                         (cond
+                           ((= pattern-index (length normalized-pattern))
+                            (= path-index (length normalized-path)))
+                           ((and (< (1+ pattern-index) (length normalized-pattern))
+                                 (char= (char normalized-pattern pattern-index) #\*)
+                                 (char= (char normalized-pattern (1+ pattern-index))
+                                        #\*))
+                            (or (match-at (+ pattern-index 2) path-index)
+                                (and (< path-index (length normalized-path))
+                                     (match-at pattern-index (1+ path-index)))))
+                           ((char= (char normalized-pattern pattern-index) #\*)
+                            (or (match-at (1+ pattern-index) path-index)
+                                (and (< path-index (length normalized-path))
+                                     (not (char= (char normalized-path path-index)
+                                                 #\/))
+                                     (match-at pattern-index (1+ path-index)))))
+                           ((char= (char normalized-pattern pattern-index) #\?)
+                            (and (< path-index (length normalized-path))
+                                 (not (char= (char normalized-path path-index)
+                                             #\/))
+                                 (match-at (1+ pattern-index) (1+ path-index))))
+                           ((and (< path-index (length normalized-path))
+                                 (char= (char normalized-pattern pattern-index)
+                                        (char normalized-path path-index)))
+                            (match-at (1+ pattern-index) (1+ path-index)))
+                           (t
+                            nil))))))
+      (match-at 0 0))))
+
+(defun relative-selection-path (path base-directory)
+  (normalized-path-string
+   (enough-namestring (pathname path)
+                      (uiop:ensure-directory-pathname base-directory))))
+
+(defun candidate-path-selected-p (path base-directory include-globs exclude-globs)
+  (let ((relative-path (relative-selection-path path base-directory)))
+    (and (or (null include-globs)
+             (some (lambda (glob)
+                     (glob-match-p glob relative-path))
+                   include-globs))
+         (not (some (lambda (glob)
+                      (glob-match-p glob relative-path))
+                    exclude-globs)))))
+
+(defun dedupe-paths-preserving-order (paths)
+  (let ((seen (make-hash-table :test #'equal))
+        (result '()))
+    (dolist (path paths)
+      (let ((normalized (normalized-path-string (namestring path))))
+        (unless (gethash normalized seen)
+          (setf (gethash normalized seen) t)
+          (push (namestring path) result))))
+    (nreverse result)))
+
+(defun collect-positional-input-paths (input-paths)
+  (let ((candidates '()))
+    (dolist (path input-paths)
+      (let ((resolved-path (explicit-input-path-or-lose path)))
+        (if (uiop:directory-pathname-p resolved-path)
+            (setf candidates
+                  (nconc candidates
+                         (recursive-discover-source-files resolved-path)))
+            (push resolved-path candidates))))
+    (nreverse candidates)))
+
+(defun selected-input-paths (cli-arguments)
+  (let* ((working-directory (current-working-directory))
+         (selection-base (or (maybe-git-worktree-root working-directory)
+                             working-directory))
+         (candidates (collect-positional-input-paths
+                      (cli-arguments-input-paths cli-arguments))))
+    (when (cli-arguments-git-tracked-p cli-arguments)
+      (setf candidates
+            (nconc candidates
+                   (git-tracked-source-files working-directory))))
+    (dedupe-paths-preserving-order
+     (remove-if-not (lambda (path)
+                      (candidate-path-selected-p
+                       path
+                       selection-base
+                       (cli-arguments-include-globs cli-arguments)
+                       (cli-arguments-exclude-globs cli-arguments)))
+                    candidates))))

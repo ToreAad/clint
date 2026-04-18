@@ -1,0 +1,11 @@
+(defun ignored-vendor-demo (items ready)
+  (when ready
+    (first-step items)
+    (second-step items)
+    (third-step items)
+    (fourth-step items)
+    (fifth-step items)
+    (sixth-step items)
+    (seventh-step items)
+    (eighth-step items)
+    (ninth-step items)))

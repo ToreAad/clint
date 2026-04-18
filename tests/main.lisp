@@ -53,6 +53,14 @@
 (defun json-object-field (object key)
   (nth-value 0 (clint::json-object-value object key)))
 
+(defun json-output-items (output)
+  (clint::json-array-items (parse-json-output output)))
+
+(defun json-output-paths (output)
+  (mapcar (lambda (item)
+            (json-object-field item "path"))
+          (json-output-items output)))
+
 (defun count-substring-occurrences (needle haystack)
   (loop with start = 0
         for position = (search needle haystack :start2 start)
@@ -79,23 +87,26 @@
       (run-main-captured '())
     (is (= 2 exit-code))
     (is (string= "" stdout))
-    (is (search "expected at least one input file path" stderr))))
+    (is (search "expected at least one input path or --git-tracked" stderr))))
 
 (test main-emits-cli-help
   (multiple-value-bind (exit-code stdout stderr)
       (run-main-captured '("--help"))
     (is (= 0 exit-code))
-    (is (search "Usage: clint [options] <file> [<file> ...]" stdout))
+    (is (search "Usage: clint [options] <path> [<path> ...]" stdout))
     (is (search "--format text|grouped-text|json" stdout))
+    (is (search "--include GLOB" stdout))
+    (is (search "--exclude GLOB" stdout))
+    (is (search "--git-tracked" stdout))
     (is (search "--profile advisory|default|strict" stdout))
-    (is (search "Use `task run -- --help`" stdout))
+    (is (not (search "task run -- --help" stdout)))
     (is (string= "" stderr))))
 
 (test main-emits-cli-help-for-short-flag
   (multiple-value-bind (exit-code stdout stderr)
       (run-main-captured '("-h"))
     (is (= 0 exit-code))
-    (is (search "Usage: clint [options] <file> [<file> ...]" stdout))
+    (is (search "Usage: clint [options] <path> [<path> ...]" stdout))
     (is (string= "" stderr))))
 
 (test main-emits-cli-quickstart
@@ -103,12 +114,15 @@
       (run-main-captured '("quickstart"))
     (is (= 0 exit-code))
     (is (search "clint quickstart" stdout))
-    (is (search "1. ANALYZE A FILE" stdout))
+    (is (search "1. ANALYZE A FILE OR DIRECTORY" stdout))
     (is (search "--format grouped-text" stdout))
+    (is (search "--git-tracked" stdout))
+    (is (search "SELECT REPO FILES SAFELY" stdout))
     (is (search "2. USE JSON FOR TOOLS" stdout))
     (is (search "Profiles: advisory, default, strict" stdout))
     (is (search "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain"
                 stdout))
+    (is (not (search "task run --" stdout)))
     (is (string= "" stderr))))
 
 (test main-rejects-quickstart-with-input-paths
@@ -116,7 +130,7 @@
       (run-main-captured '("quickstart" "dev.lisp"))
     (is (= 2 exit-code))
     (is (string= "" stdout))
-    (is (search "quickstart does not accept input file paths" stderr))))
+    (is (search "quickstart does not accept input paths" stderr))))
 
 (test main-accepts-single-source-file
   (multiple-value-bind (exit-code stdout stderr)
@@ -131,6 +145,104 @@
     (is (= 0 exit-code))
     (is (string= "" stdout))
     (is (string= "" stderr))))
+
+(test main-recurses-into-directory-inputs
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             (fixture-path "input-selection/discovered")))
+    (let ((paths (sort (copy-list (json-output-paths stdout)) #'string<)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 3 (length paths)))
+      (is (equal (sort (list (fixture-namestring "input-selection/discovered/root-dense.lisp")
+                             (fixture-namestring "input-selection/discovered/nested/inline.lisp")
+                             (fixture-namestring "input-selection/discovered/selection-system.asd"))
+                       #'string<)
+                 paths))
+      (is (not (member (fixture-namestring
+                        "input-selection/discovered/vendor/ignored-dense.lisp")
+                       paths
+                       :test #'equal))))))
+
+(test main-include-globs-narrow-directory-discovery
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             "--include"
+             "tests/fixtures/input-selection/discovered/nested/**"
+             (fixture-path "input-selection/discovered")))
+    (let ((paths (json-output-paths stdout)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 1 (length paths)))
+      (is (equal (fixture-namestring "input-selection/discovered/nested/inline.lisp")
+                 (first paths))))))
+
+(test main-exclude-globs-filter-directory-discovery
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             "--exclude"
+             "tests/fixtures/input-selection/discovered/nested/**"
+             (fixture-path "input-selection/discovered")))
+    (let ((paths (sort (copy-list (json-output-paths stdout)) #'string<)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 2 (length paths)))
+      (is (not (member (fixture-namestring "input-selection/discovered/nested/inline.lisp")
+                       paths
+                       :test #'equal))))))
+
+(test main-exclude-globs-win-over-include-globs
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             "--include"
+             "tests/fixtures/input-selection/discovered/nested/**"
+             "--exclude"
+             "tests/fixtures/input-selection/discovered/nested/**"
+             (fixture-path "input-selection/discovered")))
+    (is (= 0 exit-code))
+    (is (string= "[]" stdout))
+    (is (string= "" stderr))))
+
+(test main-git-tracked-selects-and-deduplicates-source-files
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             "--git-tracked"
+             "--include"
+             "tests/fixtures/findings/overlapping-rules.lisp"
+             "--include"
+             "tests/fixtures/findings/inline-call-chain.lisp"
+             (fixture-path "findings/overlapping-rules.lisp")))
+    (let ((paths (sort (remove-duplicates (json-output-paths stdout)
+                                          :test #'equal)
+                       #'string<)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 3 (length (json-output-items stdout))))
+      (is (= 2 (length paths)))
+      (is (equal (sort (list (fixture-namestring "findings/inline-call-chain.lisp")
+                             (fixture-namestring "findings/overlapping-rules.lisp"))
+                       #'string<)
+                 paths)))))
+
+(test main-git-tracked-requires-worktree
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--git-tracked")
+       :current-directory (uiop:default-temporary-directory))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "tracked-file selection requires Git and a Git worktree"
+                stderr))))
 
 (test command-line-arguments
   (is (equal '("hello" "world")
@@ -624,17 +736,12 @@
     (is (string= "" stdout))
     (is (search "unable to load explicit config" stderr))))
 
-(test main-rejects-directory-and-missing-input-paths
-  (multiple-value-bind (directory-exit directory-stdout directory-stderr)
-      (run-main-captured (list (fixture-path "clean")))
-    (is (= 2 directory-exit))
-    (is (string= "" directory-stdout))
-    (is (search "must be a file, not a directory" directory-stderr)))
+(test main-rejects-missing-input-paths
   (multiple-value-bind (missing-exit missing-stdout missing-stderr)
       (run-main-captured (list "tests/fixtures/missing-file.lisp"))
     (is (= 2 missing-exit))
     (is (string= "" missing-stdout))
-    (is (search "input file not found" missing-stderr))))
+    (is (search "input path not found" missing-stderr))))
 
 (test analyzer-entrypoint-resolves-clean-fixture
   (let* ((result (clint/analyzer:analyze-file (fixture-path "clean/minimal.lisp")))
@@ -1004,6 +1111,10 @@
   (is (probe-file (fixture-path "clean/macro-heavy-skip.lisp")))
   (is (probe-file (fixture-path "clean/multiple-forms.lisp")))
   (is (probe-file (fixture-path "clean/quoted-nesting-skip.lisp")))
+  (is (probe-file (fixture-path "input-selection/discovered/root-dense.lisp")))
+  (is (probe-file (fixture-path "input-selection/discovered/nested/inline.lisp")))
+  (is (probe-file (fixture-path "input-selection/discovered/selection-system.asd")))
+  (is (probe-file (fixture-path "input-selection/discovered/vendor/ignored-dense.lisp")))
   (is (probe-file (fixture-path "findings/dense-branch.lisp")))
   (is (probe-file (fixture-path "findings/duplicate-defmethod-inline-call.lisp")))
   (is (probe-file

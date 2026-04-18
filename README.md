@@ -62,26 +62,41 @@ qlot install
 Analyze one file:
 
 ```powershell
-task run -- path\to\file.lisp
+clint.exe path\to\file.lisp
 ```
 
-Analyze multiple files:
+Analyze multiple files or directories:
 
 ```powershell
-task run -- path\to\first.lisp path\to\second.lisp
+clint.exe src tests
 ```
 
 Emit JSON instead of text:
 
 ```powershell
-task run -- --format json path\to\file.lisp
+clint.exe --format json path\to\file.lisp
 ```
 
 Group text diagnostics by enclosing definition:
 
 ```powershell
-task run -- --format grouped-text path\to\file.lisp
+clint.exe --format grouped-text path\to\file.lisp
 ```
+
+Select tracked files from the current Git worktree:
+
+```powershell
+clint.exe --git-tracked
+```
+
+Limit repo-scale runs with include and exclude globs:
+
+```powershell
+clint.exe --git-tracked --include src/** --include *.asd
+clint.exe src tests --exclude tests/fixtures/**
+```
+
+Broad selection skips `.git`, `.qlot`, `.ergo`, `.serena`, `vendor`, and `node_modules` by default.
 
 Example text output:
 
@@ -127,6 +142,9 @@ Diagnostics are sorted stably by file path, line, column, severity, and rule ID.
 Supported CLI controls:
 
 - `--format text|grouped-text|json`
+- `--include GLOB`
+- `--exclude GLOB`
+- `--git-tracked`
 - `--fail-on note|warning|error|none`
 - `--profile advisory|default|strict`
 - `--max-function-lines N`
@@ -141,10 +159,12 @@ Supported CLI controls:
 Examples:
 
 ```powershell
-task run -- --fail-on error tests\fixtures\findings\dense-branch.lisp
-task run -- --profile strict tests\fixtures\findings\overlapping-rules.lisp
-task run -- --disable dense-branch tests\fixtures\findings\overlapping-rules.lisp
-task run -- --max-function-lines 25 tests\fixtures\findings\definition-length-warning.lisp
+clint.exe --fail-on error tests\fixtures\findings\dense-branch.lisp
+clint.exe --profile strict tests\fixtures\findings\overlapping-rules.lisp
+clint.exe --disable dense-branch tests\fixtures\findings\overlapping-rules.lisp
+clint.exe --max-function-lines 25 tests\fixtures\findings\definition-length-warning.lisp
+clint.exe src --exclude tests/fixtures/**
+clint.exe --git-tracked --include src/**
 ```
 
 ## Exit Codes
@@ -237,9 +257,9 @@ On the CLI, `--profile` applies before later `--enable`, `--disable`, and `--max
 Representative override flow:
 
 ```powershell
-task run -- --config tests\fixtures\config\explicit\profile-strict.json tests\fixtures\findings\overlapping-rules.lisp
-task run -- --config tests\fixtures\config\explicit\profile-strict.json --profile advisory tests\fixtures\findings\nesting-depth-profile-default.lisp
-task run -- --profile advisory --max-nesting-depth 4 tests\fixtures\findings\nesting-depth.lisp
+clint.exe --config tests\fixtures\config\explicit\profile-strict.json tests\fixtures\findings\overlapping-rules.lisp
+clint.exe --config tests\fixtures\config\explicit\profile-strict.json --profile advisory tests\fixtures\findings\nesting-depth-profile-default.lisp
+clint.exe --profile advisory --max-nesting-depth 4 tests\fixtures\findings\nesting-depth.lisp
 ```
 
 In that sequence, the explicit config selects the `strict` profile, the later CLI profile overrides it with `advisory`, and the final invocation shows that `--max-nesting-depth` still overrides the selected profile's warning threshold.
@@ -266,10 +286,11 @@ Commands used regularly in this repository:
 
 ```powershell
 task test
-task run -- tests\fixtures\clean\minimal.lisp
-task run -- tests\fixtures\findings\overlapping-rules.lisp
-task run -- --profile strict tests\fixtures\findings\overlapping-rules.lisp
-task run -- --format json tests\fixtures\parse-errors\partial-then-broken.lisp tests\fixtures\findings\dense-branch.lisp
+clint.exe tests\fixtures\clean\minimal.lisp
+clint.exe tests\fixtures\findings\overlapping-rules.lisp
+clint.exe --profile strict tests\fixtures\findings\overlapping-rules.lisp
+clint.exe --format json tests\fixtures\parse-errors\partial-then-broken.lisp tests\fixtures\findings\dense-branch.lisp
+clint.exe --git-tracked --include src/**
 task debug -- tests\fixtures\clean\minimal.lisp
 ```
 
