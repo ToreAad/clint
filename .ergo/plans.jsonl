@@ -60,3 +60,7 @@
 {"type":"state","ts":"2026-04-18T19:56:46.4368133Z","data":{"id":"NYGGKI","state":"doing","ts":"2026-04-18T19:56:46.4368133Z"}}
 {"type":"result","ts":"2026-04-18T20:07:15.1794603Z","data":{"task_id":"NYGGKI","summary":"Added directory recursion, include/exclude globs, and git-tracked file selection with repo-safe default ignores.","path":"src\\cli-config.lisp","sha256_at_attach":"1e13142a5fe527685b785be66d457246bb9e801943db9297c0cc570f1568fc72","mtime_at_attach":"2026-04-18T20:01:07.681256Z","git_commit_at_attach":"d58bb855f3707dbdbed92787d0abf9e2ee1d0816","ts":"2026-04-18T20:07:15.1794603Z"}}
 {"type":"state","ts":"2026-04-18T20:07:15.191672Z","data":{"id":"NYGGKI","state":"done","ts":"2026-04-18T20:07:15.191672Z"}}
+{"type":"claim","ts":"2026-04-18T20:14:01.1453058Z","data":{"id":"USRQ5M","agent_id":"gpt-5-codex@codex","ts":"2026-04-18T20:14:01.1453058Z"}}
+{"type":"state","ts":"2026-04-18T20:14:01.1453058Z","data":{"id":"USRQ5M","state":"doing","ts":"2026-04-18T20:14:01.1453058Z"}}
+{"type":"result","ts":"2026-04-18T20:20:41.4779078Z","data":{"task_id":"USRQ5M","summary":"Added opt-in text and JSON summary reporting while preserving raw diagnostic output.","path":"src\\cli-report.lisp","sha256_at_attach":"1b03b9f3b1d3c4fe56dc413bb2185292d3990dbebe25ceacf0c68ae3c38902f5","mtime_at_attach":"2026-04-18T20:15:26.9137629Z","git_commit_at_attach":"bb9745aa8e67262e18dc078eb8eeb1e277a8bbf7","ts":"2026-04-18T20:20:41.4779078Z"}}
+{"type":"state","ts":"2026-04-18T20:20:41.4908112Z","data":{"id":"USRQ5M","state":"done","ts":"2026-04-18T20:20:41.4908112Z"}}

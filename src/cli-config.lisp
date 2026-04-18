@@ -34,6 +34,7 @@
   include-globs
   exclude-globs
   git-tracked-p
+  summary-requested-p
   explicit-config-path
   enable-disable-operations
   profile
@@ -195,6 +196,7 @@
                                     :include-globs '()
                                     :exclude-globs '()
                                     :git-tracked-p nil
+                                    :summary-requested-p nil
                                     :enable-disable-operations '()))
         (parsing-options-p t))
     (labels ((require-argument (index option)
@@ -217,6 +219,7 @@
                          (null (cli-arguments-include-globs result))
                          (null (cli-arguments-exclude-globs result))
                          (not (cli-arguments-git-tracked-p result))
+                         (not (cli-arguments-summary-requested-p result))
                          (null (cli-arguments-definition-length-warning-threshold result))
                          (null (cli-arguments-nesting-depth-warning-threshold result))
                          (null (cli-arguments-max-branch-lines result))
@@ -261,6 +264,8 @@
                              (cli-arguments-exclude-globs result)))
                       ((string= argument "--git-tracked")
                        (setf (cli-arguments-git-tracked-p result) t))
+                      ((string= argument "--summary")
+                       (setf (cli-arguments-summary-requested-p result) t))
                       ((string= argument "--enable")
                        (push (cons :enable
                                    (ensure-known-rule-id
@@ -520,6 +525,12 @@
       (when explicit-config
         (load-config-layer settings explicit-config "explicit config" nil)))
     (apply-cli-overrides settings cli-arguments)))
+
+(defun ensure-cli-arguments-compatible-with-settings (cli-arguments settings)
+  (when (and (cli-arguments-summary-requested-p cli-arguments)
+             (string= (cli-settings-output-format settings) "grouped-text"))
+    (usage-error "summary mode does not support grouped-text output; use --format text or --format json"))
+  settings)
 
 (defun current-working-directory ()
   (current-config-directory))

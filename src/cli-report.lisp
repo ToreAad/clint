@@ -3,10 +3,26 @@
 (defparameter +outside-top-level-definition-label+
   "outside top-level definition")
 
+(defparameter +summary-severity-order+
+  '(:error :warning :note))
+
 (defstruct grouped-diagnostic-bucket
   key
   label
   diagnostics)
+
+(defstruct summary-bucket
+  key
+  count
+  highest-severity)
+
+(defstruct diagnostic-summary
+  diagnostic-count
+  affected-file-count
+  has-errors
+  by-severity
+  by-rule
+  by-file)
 
 (defun severity-string (severity)
   (string-downcase (symbol-name severity)))
@@ -130,6 +146,81 @@
       (:reader "reader")
       (:analyzer-runtime "analyzer-runtime"))))
 
+(defun severity-count-pairs ()
+  (mapcar (lambda (severity)
+            (cons severity 0))
+          +summary-severity-order+))
+
+(defun severity-count (counts severity)
+  (cdr (assoc severity counts)))
+
+(defun increment-severity-count (counts severity)
+  (let ((entry (assoc severity counts)))
+    (when entry
+      (incf (cdr entry))))
+  counts)
+
+(defun summary-severity-rank (severity)
+  (if severity
+      (clint/analyzer::severity-rank severity)
+      -1))
+
+(defun update-summary-table (table key severity)
+  (let ((entry (gethash key table)))
+    (if entry
+        (progn
+          (incf (car entry))
+          (when (> (summary-severity-rank severity)
+                   (summary-severity-rank (cdr entry)))
+            (setf (cdr entry) severity)))
+        (setf (gethash key table)
+              (cons 1 severity)))))
+
+(defun summary-bucket< (left right)
+  (cond ((/= (summary-bucket-count left)
+             (summary-bucket-count right))
+         (> (summary-bucket-count left)
+            (summary-bucket-count right)))
+        ((/= (summary-severity-rank
+              (summary-bucket-highest-severity left))
+             (summary-severity-rank
+              (summary-bucket-highest-severity right)))
+         (> (summary-severity-rank
+             (summary-bucket-highest-severity left))
+            (summary-severity-rank
+             (summary-bucket-highest-severity right))))
+        (t
+         (string< (summary-bucket-key left)
+                  (summary-bucket-key right)))))
+
+(defun summary-table-buckets (table)
+  (stable-sort
+   (loop for key being the hash-keys of table
+           using (hash-value value)
+         collect (make-summary-bucket :key key
+                                      :count (car value)
+                                      :highest-severity (cdr value)))
+   #'summary-bucket<))
+
+(defun build-diagnostic-summary (diagnostics)
+  (let ((severity-counts (severity-count-pairs))
+        (rule-table (make-hash-table :test #'equal))
+        (file-table (make-hash-table :test #'equal)))
+    (dolist (diagnostic diagnostics)
+      (let ((severity (clint/analyzer:analysis-diagnostic-severity diagnostic))
+            (rule-id (clint/analyzer:analysis-diagnostic-rule-id diagnostic))
+            (path (clint/analyzer:analysis-diagnostic-path diagnostic)))
+        (increment-severity-count severity-counts severity)
+        (update-summary-table rule-table rule-id severity)
+        (update-summary-table file-table path severity)))
+    (make-diagnostic-summary
+     :diagnostic-count (length diagnostics)
+     :affected-file-count (hash-table-count file-table)
+     :has-errors (> (severity-count severity-counts :error) 0)
+     :by-severity severity-counts
+     :by-rule (summary-table-buckets rule-table)
+     :by-file (summary-table-buckets file-table))))
+
 (defun render-text-diagnostics (diagnostics &optional (stream *standard-output*))
   (dolist (diagnostic diagnostics)
     (write-diagnostic-entry stream diagnostic))
@@ -209,6 +300,91 @@
                        current-diagnostics '())))
           (push diagnostic current-diagnostics)))
       (flush-current-file)))
+  (finish-output stream))
+
+(defun render-summary-bucket-section (stream title buckets)
+  (format stream "~A~%" title)
+  (if buckets
+      (dolist (bucket buckets)
+        (format stream "  ~A: count=~D highest_severity=~A~%"
+                (summary-bucket-key bucket)
+                (summary-bucket-count bucket)
+                (severity-string
+                 (summary-bucket-highest-severity bucket))))
+      (format stream "  (none)~%")))
+
+(defun render-text-summary (diagnostics &optional (stream *standard-output*))
+  (let ((summary (build-diagnostic-summary diagnostics)))
+    (format stream "Summary~%")
+    (format stream "  diagnostics: ~D~%"
+            (diagnostic-summary-diagnostic-count summary))
+    (format stream "  affected files: ~D~%"
+            (diagnostic-summary-affected-file-count summary))
+    (format stream "  errors present: ~A~%"
+            (if (diagnostic-summary-has-errors summary) "yes" "no"))
+    (terpri stream)
+    (format stream "By severity~%")
+    (dolist (severity +summary-severity-order+)
+      (format stream "  ~A: ~D~%"
+              (severity-string severity)
+              (severity-count (diagnostic-summary-by-severity summary)
+                              severity)))
+    (terpri stream)
+    (render-summary-bucket-section stream
+                                   "By rule"
+                                   (diagnostic-summary-by-rule summary))
+    (terpri stream)
+    (render-summary-bucket-section stream
+                                   "By file"
+                                   (diagnostic-summary-by-file summary)))
+  (finish-output stream))
+
+(defun summary-bucket-json-object (bucket key-name)
+  (make-json-object
+   :entries (list
+             (cons key-name
+                   (summary-bucket-key bucket))
+             (cons "count"
+                   (summary-bucket-count bucket))
+             (cons "highest_severity"
+                   (severity-string
+                    (summary-bucket-highest-severity bucket))))))
+
+(defun diagnostic-summary-json-object (summary)
+  (make-json-object
+   :entries
+   (list
+    (cons "diagnostic_count"
+          (diagnostic-summary-diagnostic-count summary))
+    (cons "affected_file_count"
+          (diagnostic-summary-affected-file-count summary))
+    (cons "has_errors"
+          (diagnostic-summary-has-errors summary))
+    (cons "by_severity"
+          (make-json-object
+           :entries (mapcar
+                     (lambda (severity)
+                       (cons (severity-string severity)
+                             (severity-count
+                              (diagnostic-summary-by-severity summary)
+                              severity)))
+                     +summary-severity-order+)))
+    (cons "by_rule"
+          (make-json-array
+           :items (mapcar (lambda (bucket)
+                            (summary-bucket-json-object bucket "rule_id"))
+                          (diagnostic-summary-by-rule summary))))
+    (cons "by_file"
+          (make-json-array
+           :items (mapcar (lambda (bucket)
+                            (summary-bucket-json-object bucket "path"))
+                          (diagnostic-summary-by-file summary)))))))
+
+(defun render-json-summary (diagnostics &optional (stream *standard-output*))
+  (write-json-value
+   (diagnostic-summary-json-object
+    (build-diagnostic-summary diagnostics))
+   stream)
   (finish-output stream))
 
 (defun diagnostic-json-object (diagnostic)

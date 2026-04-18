@@ -1,6 +1,6 @@
 # clint
 
-`clint` is a readability-oriented Common Lisp analyzer for SBCL/Common Lisp source files. It reports spans that are likely worth simplifying and emits stable text or JSON diagnostics for terminal, editor, and agent workflows.
+`clint` is a readability-oriented Common Lisp analyzer for SBCL/Common Lisp source files. It reports spans that are likely worth simplifying and emits stable raw text or JSON diagnostics, plus opt-in summary views for terminal, editor, and agent workflows.
 
 The locked first-release analyzer contract lives in `docs/analyzer-contract.md`.
 
@@ -77,11 +77,20 @@ Emit JSON instead of text:
 clint.exe --format json path\to\file.lisp
 ```
 
+Show aggregate counts for larger runs:
+
+```powershell
+clint.exe --summary src tests
+clint.exe --summary --format json src tests
+```
+
 Group text diagnostics by enclosing definition:
 
 ```powershell
 clint.exe --format grouped-text path\to\file.lisp
 ```
+
+`--summary` works with `text` and `json` output. It is not supported with `--format grouped-text`.
 
 Select tracked files from the current Git worktree:
 
@@ -133,6 +142,25 @@ Example JSON output:
 ]
 ```
 
+Example text summary output:
+
+```text
+Summary
+  diagnostics: 3
+  affected files: 2
+  errors present: yes
+
+By severity
+  error: 1
+  warning: 2
+  note: 0
+
+By rule
+  parse-error: count=1 highest_severity=error
+  dense-branch: count=1 highest_severity=warning
+  inline-call-chain: count=1 highest_severity=warning
+```
+
 `path` is the resolved absolute file path that `clint` analyzed.
 
 Diagnostics are sorted stably by file path, line, column, severity, and rule ID.
@@ -142,6 +170,7 @@ Diagnostics are sorted stably by file path, line, column, severity, and rule ID.
 Supported CLI controls:
 
 - `--format text|grouped-text|json`
+- `--summary`
 - `--include GLOB`
 - `--exclude GLOB`
 - `--git-tracked`
@@ -163,6 +192,8 @@ clint.exe --fail-on error tests\fixtures\findings\dense-branch.lisp
 clint.exe --profile strict tests\fixtures\findings\overlapping-rules.lisp
 clint.exe --disable dense-branch tests\fixtures\findings\overlapping-rules.lisp
 clint.exe --max-function-lines 25 tests\fixtures\findings\definition-length-warning.lisp
+clint.exe --summary tests\fixtures\findings tests\fixtures\parse-errors
+clint.exe --summary --format json tests\fixtures\findings\overlapping-rules.lisp
 clint.exe src --exclude tests/fixtures/**
 clint.exe --git-tracked --include src/**
 ```
@@ -180,6 +211,8 @@ The default failure level is `warning`. Parse diagnostics are `error` severity, 
 ## JSON Contract
 
 JSON mode emits one array per invocation.
+
+`clint.exe --format json --summary ...` emits one summary object instead of the raw diagnostic array.
 
 Required fields on each diagnostic object:
 
@@ -208,6 +241,15 @@ Failure diagnostics use `rule_id` values `parse-error`, `reader-error`, or `anal
 `failure_type` is present on failure diagnostics with one of: `parse`, `reader`, or `analyzer-runtime`.
 
 Failure diagnostics include an `explanation` field and usually omit `measured` and `threshold`.
+
+Summary JSON objects include:
+
+- `diagnostic_count`
+- `affected_file_count`
+- `has_errors`
+- `by_severity`
+- `by_rule`
+- `by_file`
 
 ## Configuration
 

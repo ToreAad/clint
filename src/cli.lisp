@@ -10,6 +10,7 @@
   (format stream "  -h, --help                  Show this help and exit.~%")
   (format stream "  --format text|grouped-text|json~%")
   (format stream "                              Choose output format.~%")
+  (format stream "  --summary                  Show aggregate counts instead of raw diagnostics.~%")
   (format stream "  --include GLOB             Keep only files matching a glob.~%")
   (format stream "  --exclude GLOB             Skip files matching a glob.~%")
   (format stream "  --git-tracked              Add tracked Lisp files from the current Git worktree.~%")
@@ -40,9 +41,12 @@
   (format stream "Prints text diagnostics and returns exit code 1 when warnings/errors meet the fail threshold.~%~%")
   (format stream "  $ clint.exe --format grouped-text path\\to\\file.lisp~%")
   (format stream "Groups text diagnostics by enclosing top-level definition when available.~%~%")
+  (format stream "  $ clint.exe --summary src~%")
+  (format stream "  $ clint.exe --summary --format json src~%")
+  (format stream "Shows aggregate counts by severity, rule, and file for larger runs.~%~%")
   (format stream "2. USE JSON FOR TOOLS~%~%")
   (format stream "  $ clint.exe --format json path\\to\\file.lisp~%")
-  (format stream "Outputs one JSON array per invocation.~%~%")
+  (format stream "Outputs one JSON array per invocation. Add --summary for a JSON summary object.~%~%")
   (format stream "3. SELECT REPO FILES SAFELY~%~%")
   (format stream "  $ clint.exe --git-tracked~%")
   (format stream "  $ clint.exe src tests --exclude tests/fixtures/**~%")
@@ -106,8 +110,12 @@
               (nconc diagnostics filtered-diagnostics))))
     (clint/analyzer::sort-diagnostics diagnostics)))
 
-(defun emit-diagnostics (diagnostics settings)
-  (cond ((string= (cli-settings-output-format settings) "json")
+(defun emit-diagnostics (diagnostics settings cli-arguments)
+  (cond ((cli-arguments-summary-requested-p cli-arguments)
+         (if (string= (cli-settings-output-format settings) "json")
+             (render-json-summary diagnostics)
+             (render-text-summary diagnostics)))
+        ((string= (cli-settings-output-format settings) "json")
          (render-json-diagnostics diagnostics))
         ((string= (cli-settings-output-format settings) "grouped-text")
          (when diagnostics
@@ -149,10 +157,18 @@
                 0)
                (t
                 (let* ((settings (resolve-cli-settings cli-arguments))
+                       (validated-settings
+                         (ensure-cli-arguments-compatible-with-settings
+                          cli-arguments
+                          settings))
                        (paths (selected-input-paths cli-arguments))
-                       (diagnostics (collect-diagnostics-for-paths paths settings)))
-                  (emit-diagnostics diagnostics settings)
-                  (diagnostics-exit-code diagnostics settings)))))))
+                       (diagnostics (collect-diagnostics-for-paths
+                                     paths
+                                     validated-settings)))
+                  (emit-diagnostics diagnostics
+                                    validated-settings
+                                    cli-arguments)
+                  (diagnostics-exit-code diagnostics validated-settings)))))))
     (handler-case
         (run-cli)
       (cli-usage-error (condition)

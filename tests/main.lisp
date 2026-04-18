@@ -61,6 +61,13 @@
             (json-object-field item "path"))
           (json-output-items output)))
 
+(defun json-array-find-by-field (array key expected-value)
+  (find expected-value
+        (clint::json-array-items array)
+        :test #'equal
+        :key (lambda (item)
+               (json-object-field item key))))
+
 (defun count-substring-occurrences (needle haystack)
   (loop with start = 0
         for position = (search needle haystack :start2 start)
@@ -95,6 +102,7 @@
     (is (= 0 exit-code))
     (is (search "Usage: clint [options] <path> [<path> ...]" stdout))
     (is (search "--format text|grouped-text|json" stdout))
+    (is (search "--summary" stdout))
     (is (search "--include GLOB" stdout))
     (is (search "--exclude GLOB" stdout))
     (is (search "--git-tracked" stdout))
@@ -116,6 +124,7 @@
     (is (search "clint quickstart" stdout))
     (is (search "1. ANALYZE A FILE OR DIRECTORY" stdout))
     (is (search "--format grouped-text" stdout))
+    (is (search "--summary --format json" stdout))
     (is (search "--git-tracked" stdout))
     (is (search "SELECT REPO FILES SAFELY" stdout))
     (is (search "2. USE JSON FOR TOOLS" stdout))
@@ -244,6 +253,17 @@
     (is (search "tracked-file selection requires Git and a Git worktree"
                 stderr))))
 
+(test main-rejects-summary-with-grouped-text-format
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--summary"
+             "--format"
+             "grouped-text"
+             (fixture-path "findings/dense-branch.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "summary mode does not support grouped-text output" stderr))))
+
 (test command-line-arguments
   (is (equal '("hello" "world")
              (clint::command-line-arguments
@@ -297,6 +317,52 @@
     (is (string= "" stderr))
     (is (= 2 (count-substring-occurrences "  definition: render-item" stdout)))
     (is (= 2 (count-substring-occurrences "[inline-call-chain]" stdout)))))
+
+(test main-emits-text-summary-for-mixed-findings-and-errors
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--summary"
+             (fixture-path "parse-errors/partial-then-broken.lisp")
+             (fixture-path "findings/dense-branch.lisp")))
+    (is (= 1 exit-code))
+    (is (string= "" stderr))
+    (is (search "Summary" stdout))
+    (is (search "  diagnostics: 2" stdout))
+    (is (search "  affected files: 2" stdout))
+    (is (search "  errors present: yes" stdout))
+    (is (search "By severity" stdout))
+    (is (search "  error: 1" stdout))
+    (is (search "  warning: 1" stdout))
+    (is (search "  note: 0" stdout))
+    (is (search "parse-error: count=1 highest_severity=error" stdout))
+    (is (search "dense-branch: count=1 highest_severity=warning" stdout))
+    (is (search (fixture-namestring "parse-errors/partial-then-broken.lisp")
+                stdout))
+    (is (search (fixture-namestring "findings/dense-branch.lisp")
+                stdout))))
+
+(test main-emits-zero-count-text-summary-for-clean-input
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--summary"
+             (fixture-path "clean/minimal.lisp")))
+    (is (= 0 exit-code))
+    (is (string= "" stderr))
+    (is (search "  diagnostics: 0" stdout))
+    (is (search "  affected files: 0" stdout))
+    (is (search "  errors present: no" stdout))
+    (is (= 2 (count-substring-occurrences "  (none)" stdout)))))
+
+(test main-summary-preserves-fail-on-exit-threshold
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--summary"
+             "--fail-on"
+             "none"
+             (fixture-path "findings/dense-branch.lisp")))
+    (is (= 0 exit-code))
+    (is (string= "" stderr))
+    (is (search "dense-branch: count=1 highest_severity=warning" stdout))))
 
 (test main-default-profile-reduces-nesting-noise
   (multiple-value-bind (exit-code stdout stderr)
@@ -427,6 +493,45 @@
       (is (equal "grouped-context-demo"
                  (json-object-field inner-item "definition_name"))))))
 
+(test main-emits-json-summary-object
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--summary"
+             "--format"
+             "json"
+             (fixture-path "findings/overlapping-rules.lisp")
+             (fixture-path "parse-errors/partial-then-broken.lisp")))
+    (let* ((summary (parse-json-output stdout))
+           (by-severity (json-object-field summary "by_severity"))
+           (by-rule (json-object-field summary "by_rule"))
+           (by-file (json-object-field summary "by_file"))
+           (first-rule (first (clint::json-array-items by-rule)))
+           (dense-rule (json-array-find-by-field by-rule "rule_id" "dense-branch"))
+           (inline-rule (json-array-find-by-field by-rule
+                                                  "rule_id"
+                                                  "inline-call-chain"))
+           (overlap-file (json-array-find-by-field by-file
+                                                   "path"
+                                                   (fixture-namestring
+                                                    "findings/overlapping-rules.lisp"))))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (equal 3 (json-object-field summary "diagnostic_count")))
+      (is (equal 2 (json-object-field summary "affected_file_count")))
+      (is (eq t (json-object-field summary "has_errors")))
+      (is (equal 1 (json-object-field by-severity "error")))
+      (is (equal 2 (json-object-field by-severity "warning")))
+      (is (equal 0 (json-object-field by-severity "note")))
+      (is (equal "parse-error" (json-object-field first-rule "rule_id")))
+      (is (equal 1 (json-object-field first-rule "count")))
+      (is (equal "error" (json-object-field first-rule "highest_severity")))
+      (is (equal 1 (json-object-field dense-rule "count")))
+      (is (equal "warning" (json-object-field dense-rule "highest_severity")))
+      (is (equal 1 (json-object-field inline-rule "count")))
+      (is (equal 2 (json-object-field overlap-file "count")))
+      (is (equal "warning"
+                 (json-object-field overlap-file "highest_severity"))))))
+
 (test main-continues-after-parse-failure
   (multiple-value-bind (exit-code stdout stderr)
       (run-main-captured
@@ -556,6 +661,29 @@
                     (json-object-field item "message")))
          (is (equal "simulated analyzer runtime failure"
                     (json-object-field item "explanation"))))))))
+
+(test main-counts-analyzer-runtime-failure-in-json-summary
+  (call-with-simulated-analyzer-runtime-failure
+   "clean/minimal.lisp"
+   (lambda ()
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-main-captured
+          (list "--summary"
+                "--format"
+                "json"
+                (fixture-path "clean/minimal.lisp")))
+       (let* ((summary (parse-json-output stdout))
+              (by-rule (json-object-field summary "by_rule"))
+              (runtime-rule (json-array-find-by-field by-rule
+                                                      "rule_id"
+                                                      "analyzer-runtime-error")))
+         (is (= 1 exit-code))
+         (is (string= "" stderr))
+         (is (equal 1 (json-object-field summary "diagnostic_count")))
+         (is (eq t (json-object-field summary "has_errors")))
+         (is (equal 1 (json-object-field runtime-rule "count")))
+         (is (equal "error"
+                    (json-object-field runtime-rule "highest_severity"))))))))
 
 (test main-continues-after-analyzer-runtime-failure
   (call-with-simulated-analyzer-runtime-failure
@@ -735,6 +863,17 @@
     (is (= 2 exit-code))
     (is (string= "" stdout))
     (is (search "unable to load explicit config" stderr))))
+
+(test main-rejects-summary-when-config-selects-grouped-text
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--summary"
+             "--config"
+             (fixture-path "config/explicit/grouped-text.json")
+             (fixture-path "findings/dense-branch.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "summary mode does not support grouped-text output" stderr))))
 
 (test main-rejects-missing-input-paths
   (multiple-value-bind (missing-exit missing-stdout missing-stderr)
@@ -1099,6 +1238,7 @@
 (test fixture-layout
   (is (probe-file (fixture-path "clean/minimal.lisp")))
   (is (probe-file (fixture-path "config/explicit/definition-length-30.json")))
+  (is (probe-file (fixture-path "config/explicit/grouped-text.json")))
   (is (probe-file (fixture-path "config/explicit/profile-strict.json")))
   (is (probe-file
        (fixture-path "config/explicit/profile-strict-nesting-override.json")))
