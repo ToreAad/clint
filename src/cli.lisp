@@ -8,7 +8,8 @@
   (format stream "  quickstart                  Show a usage quickstart guide.~%~%")
   (format stream "Options:~%")
   (format stream "  -h, --help                  Show this help and exit.~%")
-  (format stream "  --format text|json          Choose output format.~%")
+  (format stream "  --format text|grouped-text|json~%")
+  (format stream "                              Choose output format.~%")
   (format stream "  --fail-on note|warning|error|none~%")
   (format stream "                              Set the exit-code threshold.~%")
   (format stream "  --profile advisory|default|strict~%")
@@ -32,6 +33,8 @@
   (format stream "1. ANALYZE A FILE~%~%")
   (format stream "  $ clint.exe path\\to\\file.lisp~%")
   (format stream "Prints text diagnostics and returns exit code 1 when warnings/errors meet the fail threshold.~%~%")
+  (format stream "  $ clint.exe --format grouped-text path\\to\\file.lisp~%")
+  (format stream "Groups text diagnostics by enclosing top-level definition when available.~%~%")
   (format stream "2. USE JSON FOR TOOLS~%~%")
   (format stream "  $ clint.exe --format json path\\to\\file.lisp~%")
   (format stream "Outputs one JSON array per invocation.~%~%")
@@ -101,6 +104,9 @@
 (defun emit-diagnostics (diagnostics settings)
   (cond ((string= (cli-settings-output-format settings) "json")
          (render-json-diagnostics diagnostics))
+        ((string= (cli-settings-output-format settings) "grouped-text")
+         (when diagnostics
+           (render-grouped-text-diagnostics diagnostics)))
         ((string= (cli-settings-output-format settings) "text")
          (when diagnostics
            (render-text-diagnostics diagnostics)))

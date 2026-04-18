@@ -1,0 +1,23 @@
+(when ready
+  (step-1 items)
+  (step-2 items)
+  (step-3 items)
+  (step-4 items)
+  (step-5 items)
+  (step-6 items)
+  (step-7 items)
+  (step-8 items)
+  (step-9 items))
+
+(defun grouped-context-demo (value ready)
+  (when ready
+    (step-1 value)
+    (step-2 value)
+    (step-3 value)
+    (step-4 value)
+    (step-5 value)
+    (step-6 value)
+    (render (finalize (normalize (trim value))))
+    (step-7 value)
+    (step-8 value)
+    (step-9 value)))

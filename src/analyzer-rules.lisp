@@ -97,6 +97,10 @@
         'function
         'eclector.reader:quasiquote))
 
+(defstruct definition-context
+  name
+  span)
+
 (defparameter +ordinary-structural-head-symbols+
   (list 'block
         'case
@@ -189,6 +193,22 @@
     (and head
          (member head +function-like-definition-head-symbols+ :test #'eq))))
 
+(defun definition-name-raw (definition-cst)
+  (let ((elements (cst-elements definition-cst)))
+    (when (and elements
+               (>= (length elements) 2))
+      (cst:raw (second elements)))))
+
+(defun definition-name-string (raw-name)
+  (when raw-name
+    (string-downcase (princ-to-string raw-name))))
+
+(defun definition-context-for-cst (source-index cst)
+  (when (function-like-definition-cst-p cst)
+    (make-definition-context :name (definition-name-string
+                                    (definition-name-raw cst))
+                             :span (cst-span source-index cst))))
+
 (defun definition-lambda-list-index (definition-cst)
   (let* ((elements (cst-elements definition-cst))
          (head (and elements (cst:raw (first elements)))))
@@ -260,7 +280,8 @@
 
 (defun make-definition-length-diagnostic (path span measured-lines
                                           warning-threshold error-threshold
-                                          severity)
+                                          severity
+                                          &key definition-context)
   (make-analysis-diagnostic
    :path path
    :span span
@@ -269,6 +290,10 @@
    :message (format nil
                     "definition is ~D lines long; consider splitting responsibilities into helpers"
                     measured-lines)
+   :definition-name (and definition-context
+                         (definition-context-name definition-context))
+   :definition-span (and definition-context
+                         (definition-context-span definition-context))
    :explanation nil
    :suggestion nil
    :measured (list :lines measured-lines)
@@ -276,13 +301,18 @@
 
 (defun make-nesting-depth-diagnostic (path span measured-depth
                                       warning-threshold error-threshold
-                                      severity)
+                                      severity
+                                      &key definition-context)
   (make-analysis-diagnostic
    :path path
    :span span
    :severity severity
    :rule-id +nesting-depth-rule-id+
    :message "form is nested too deeply; consider extracting a helper or introducing intermediate bindings"
+   :definition-name (and definition-context
+                         (definition-context-name definition-context))
+   :definition-span (and definition-context
+                         (definition-context-span definition-context))
    :explanation nil
    :suggestion nil
    :measured (list :depth measured-depth)
@@ -296,43 +326,56 @@
       (first nested-calls))))
 
 (defun make-dense-branch-diagnostic (path span measured-lines measured-forms
-                                     max-branch-lines max-branch-forms)
+                                     max-branch-lines max-branch-forms
+                                     &key definition-context)
   (make-analysis-diagnostic
    :path path
    :span span
    :severity :warning
    :rule-id +dense-branch-rule-id+
    :message "branch body is dense; consider moving branch logic into a named helper"
+   :definition-name (and definition-context
+                         (definition-context-name definition-context))
+   :definition-span (and definition-context
+                         (definition-context-span definition-context))
    :explanation nil
    :suggestion nil
    :measured (list :lines measured-lines :forms measured-forms)
    :threshold (list :lines max-branch-lines :forms max-branch-forms)))
 
 (defun make-inline-call-chain-diagnostic (path span measured-depth
-                                          max-inline-call-depth)
+                                          max-inline-call-depth
+                                          &key definition-context)
   (make-analysis-diagnostic
    :path path
    :span span
    :severity :warning
    :rule-id +inline-call-chain-rule-id+
    :message "expression chains multiple transformations inline; consider naming intermediate results"
+   :definition-name (and definition-context
+                         (definition-context-name definition-context))
+   :definition-span (and definition-context
+                         (definition-context-span definition-context))
    :explanation nil
    :suggestion nil
    :measured (list :depth measured-depth)
    :threshold (list :depth max-inline-call-depth)))
 
 (defun maybe-dense-branch-diagnostic (path span forms-count lines-count
-                                      max-branch-lines max-branch-forms)
+                                      max-branch-lines max-branch-forms
+                                      definition-context)
   (when (and span
              (or (> forms-count max-branch-forms)
                  (> lines-count max-branch-lines)))
     (make-dense-branch-diagnostic path span forms-count lines-count
-                                  max-branch-lines max-branch-forms)))
+                                  max-branch-lines max-branch-forms
+                                  :definition-context definition-context)))
 
 (defun definition-length-diagnostic-for-cst (path source-index cst
                                              warning-threshold error-threshold)
   (when (function-like-definition-cst-p cst)
-    (let* ((span (cst-span source-index cst))
+    (let* ((definition-context (definition-context-for-cst source-index cst))
+           (span (cst-span source-index cst))
            (measured-lines (and span (span-line-count span)))
            (severity (and measured-lines
                           (severity-for-thresholds measured-lines
@@ -342,7 +385,9 @@
         (make-definition-length-diagnostic path span measured-lines
                                            warning-threshold
                                            error-threshold
-                                           severity)))))
+                                           severity
+                                           :definition-context
+                                           definition-context)))))
 
 (defun definition-length-diagnostics-for-forms (path source-index forms
                                                 warning-threshold error-threshold)
@@ -362,7 +407,8 @@
          (cst-children-for-walk cst))))
 
 (defun analyze-nesting-node (path source-index cst current-depth
-                             warning-threshold error-threshold)
+                             warning-threshold error-threshold
+                             definition-context)
   (when (typep cst 'cst:cst)
     (let* ((counts-as-depth (and (not (function-like-definition-cst-p cst))
                                  (or (member (cst-head-symbol cst)
@@ -386,27 +432,33 @@
                                              node-depth
                                              warning-threshold
                                              error-threshold
-                                             node-severity)
+                                             node-severity
+                                             :definition-context
+                                             definition-context)
               diagnostics))
       (dolist (child (nesting-children cst))
         (setf diagnostics
               (nconc diagnostics
                      (analyze-nesting-node path source-index child node-depth
                                            warning-threshold
-                                           error-threshold))))
+                                           error-threshold
+                                           definition-context))))
       diagnostics)))
 
 (defun nesting-depth-diagnostics-for-forms (path source-index forms
                                             warning-threshold error-threshold)
   (let ((diagnostics '()))
     (dolist (form forms)
-      (setf diagnostics
-            (nconc diagnostics
-                   (analyze-nesting-node path source-index
-                                         (parsed-form-cst form)
-                                         0
-                                         warning-threshold
-                                         error-threshold))))
+      (let* ((cst (parsed-form-cst form))
+             (definition-context (definition-context-for-cst source-index cst)))
+        (setf diagnostics
+              (nconc diagnostics
+                     (analyze-nesting-node path source-index
+                                           cst
+                                           0
+                                           warning-threshold
+                                           error-threshold
+                                           definition-context)))))
     diagnostics))
 
 (defun if-branch-form-count (branch-cst)
@@ -418,13 +470,15 @@
       1))
 
 (defun analyze-if-branch (path source-index branch-cst
-                          max-branch-lines max-branch-forms)
+                          max-branch-lines max-branch-forms
+                          definition-context)
   (let* ((span (cst-span source-index branch-cst))
          (forms-count (if-branch-form-count branch-cst))
          (lines-count (span-line-count span)))
     (when lines-count
       (maybe-dense-branch-diagnostic path span forms-count lines-count
-                                     max-branch-lines max-branch-forms))))
+                                     max-branch-lines max-branch-forms
+                                     definition-context))))
 
 (defun body-span (source-index body-csts)
   (when body-csts
@@ -433,14 +487,16 @@
                                 (cst:source (car (last body-csts))))))
 
 (defun analyze-body-branch (path source-index body-csts
-                            max-branch-lines max-branch-forms)
+                            max-branch-lines max-branch-forms
+                            definition-context)
   (when body-csts
     (let* ((span (body-span source-index body-csts))
            (forms-count (length body-csts))
            (lines-count (span-line-count span)))
       (when lines-count
         (maybe-dense-branch-diagnostic path span forms-count lines-count
-                                       max-branch-lines max-branch-forms)))))
+                                       max-branch-lines max-branch-forms
+                                       definition-context)))))
 
 (defun clause-body (clause-cst)
   (let ((elements (cst-elements clause-cst)))
@@ -448,7 +504,8 @@
       (rest elements))))
 
 (defun dense-branch-diagnostics-for-cst (path source-index cst
-                                         max-branch-lines max-branch-forms)
+                                         max-branch-lines max-branch-forms
+                                         definition-context)
   (let* ((elements (cst-elements cst))
          (head (and elements (cst:raw (first elements)))))
     (remove nil
@@ -457,13 +514,16 @@
                   ((eq head 'if)
                    (list (when (>= (length elements) 3)
                            (analyze-if-branch path source-index (third elements)
-                                              max-branch-lines max-branch-forms))
+                                              max-branch-lines max-branch-forms
+                                              definition-context))
                          (when (>= (length elements) 4)
                            (analyze-if-branch path source-index (fourth elements)
-                                              max-branch-lines max-branch-forms))))
+                                              max-branch-lines max-branch-forms
+                                              definition-context))))
                   ((member head '(when unless) :test #'eq)
                    (list (analyze-body-branch path source-index (cddr elements)
-                                              max-branch-lines max-branch-forms)))
+                                              max-branch-lines max-branch-forms
+                                              definition-context)))
                   ((member head '(cond case) :test #'eq)
                    (loop for clause in (rest elements)
                          for body = (and (typep clause 'cst:cst)
@@ -471,12 +531,13 @@
                          when body
                            collect (analyze-body-branch path source-index body
                                                         max-branch-lines
-                                                        max-branch-forms)))
+                                                        max-branch-forms
+                                                        definition-context)))
                   (t
                    '())))))
 
 (defun analyze-inline-call-chain (path source-index cst max-inline-call-depth
-                                  depth-cache)
+                                  depth-cache definition-context)
   (labels ((chain-depth (node)
              (or (gethash node depth-cache)
                  (setf (gethash node depth-cache)
@@ -497,7 +558,9 @@
           (make-inline-call-chain-diagnostic path
                                              (cst-span source-index cst)
                                              depth
-                                             max-inline-call-depth))))))
+                                             max-inline-call-depth
+                                             :definition-context
+                                             definition-context))))))
 
 (defun analyze-parsed-forms (path source-index forms
                              &key
@@ -529,22 +592,26 @@
                   forms
                   nesting-depth-warning-threshold
                   nesting-depth-error-threshold)))
-    (labels ((walk (node)
+    (labels ((walk (node definition-context)
                (when (typep node 'cst:cst)
                  (setf diagnostics
                        (nconc (dense-branch-diagnostics-for-cst path source-index
-                                                               node
-                                                               max-branch-lines
-                                                               max-branch-forms)
+                                                                node
+                                                                max-branch-lines
+                                                               max-branch-forms
+                                                               definition-context)
                               diagnostics))
                  (let ((inline-diagnostic
                          (analyze-inline-call-chain path source-index node
                                                     max-inline-call-depth
-                                                    depth-cache)))
+                                                    depth-cache
+                                                    definition-context)))
                    (when inline-diagnostic
                      (push inline-diagnostic diagnostics)))
                  (dolist (child (cst-children-for-walk node))
-                   (walk child)))))
+                   (walk child definition-context)))))
       (dolist (form forms)
-        (walk (parsed-form-cst form))))
+        (let* ((cst (parsed-form-cst form))
+               (definition-context (definition-context-for-cst source-index cst)))
+          (walk cst definition-context))))
     (sort-diagnostics diagnostics)))

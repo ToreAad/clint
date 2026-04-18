@@ -77,11 +77,26 @@ Emit JSON instead of text:
 task run -- --format json path\to\file.lisp
 ```
 
+Group text diagnostics by enclosing definition:
+
+```powershell
+task run -- --format grouped-text path\to\file.lisp
+```
+
 Example text output:
 
 ```text
 C:/path/to/example.lisp:3:5: warning [dense-branch] branch body is dense; consider moving branch logic into a named helper
   hint: measured lines=9 forms=9; threshold lines=12 forms=8
+```
+
+Example grouped text output:
+
+```text
+C:/path/to/example.lisp
+  definition: example-demo
+    3:5: warning [dense-branch] branch body is dense; consider moving branch logic into a named helper
+      hint: measured lines=9 forms=9; threshold lines=12 forms=8
 ```
 
 Example JSON output:
@@ -111,7 +126,7 @@ Diagnostics are sorted stably by file path, line, column, severity, and rule ID.
 
 Supported CLI controls:
 
-- `--format text|json`
+- `--format text|grouped-text|json`
 - `--fail-on note|warning|error|none`
 - `--profile advisory|default|strict`
 - `--max-function-lines N`
@@ -159,6 +174,7 @@ Optional fields when they apply:
 
 - `end_line`
 - `end_column`
+- `definition_name`
 - `failure_type`
 - `explanation`
 - `suggestion`
@@ -166,6 +182,8 @@ Optional fields when they apply:
 - `threshold`
 
 Failure diagnostics use `rule_id` values `parse-error`, `reader-error`, or `analyzer-runtime-error`.
+
+`definition_name` is present when `clint` can attribute the diagnostic to an enclosing supported top-level definition (`defun`, `defmacro`, or `defmethod`). It is absent for findings outside those definitions and for analysis-failure diagnostics.
 
 `failure_type` is present on failure diagnostics with one of: `parse`, `reader`, or `analyzer-runtime`.
 

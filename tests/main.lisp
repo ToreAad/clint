@@ -53,6 +53,13 @@
 (defun json-object-field (object key)
   (nth-value 0 (clint::json-object-value object key)))
 
+(defun count-substring-occurrences (needle haystack)
+  (loop with start = 0
+        for position = (search needle haystack :start2 start)
+        while position
+        do (setf start (+ position (length needle)))
+        count 1))
+
 (defun call-with-simulated-analyzer-runtime-failure (target-relative-path thunk)
   (let* ((function-name 'clint/analyzer::analyze-parsed-forms)
          (original (symbol-function function-name))
@@ -79,7 +86,7 @@
       (run-main-captured '("--help"))
     (is (= 0 exit-code))
     (is (search "Usage: clint [options] <file> [<file> ...]" stdout))
-    (is (search "--format text|json" stdout))
+    (is (search "--format text|grouped-text|json" stdout))
     (is (search "--profile advisory|default|strict" stdout))
     (is (search "Use `task run -- --help`" stdout))
     (is (string= "" stderr))))
@@ -97,6 +104,7 @@
     (is (= 0 exit-code))
     (is (search "clint quickstart" stdout))
     (is (search "1. ANALYZE A FILE" stdout))
+    (is (search "--format grouped-text" stdout))
     (is (search "2. USE JSON FOR TOOLS" stdout))
     (is (search "Profiles: advisory, default, strict" stdout))
     (is (search "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain"
@@ -151,6 +159,32 @@
          stdout))
     (is (search "hint: measured lines=9 forms=9; threshold lines=12 forms=8"
                 stdout))))
+
+(test main-emits-grouped-text-diagnostics
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "grouped-text"
+             (fixture-path "findings/grouped-text-mixed-context.lisp")))
+    (is (= 1 exit-code))
+    (is (string= "" stderr))
+    (is (search (fixture-namestring "findings/grouped-text-mixed-context.lisp")
+                stdout))
+    (is (search "  outside top-level definition" stdout))
+    (is (search "  definition: grouped-context-demo" stdout))
+    (is (= 2 (count-substring-occurrences "[dense-branch]" stdout)))
+    (is (= 1 (count-substring-occurrences "[inline-call-chain]" stdout)))))
+
+(test main-grouped-text-keeps-same-named-defmethods-separate
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "grouped-text"
+             (fixture-path "findings/duplicate-defmethod-inline-call.lisp")))
+    (is (= 1 exit-code))
+    (is (string= "" stderr))
+    (is (= 2 (count-substring-occurrences "  definition: render-item" stdout)))
+    (is (= 2 (count-substring-occurrences "[inline-call-chain]" stdout)))))
 
 (test main-default-profile-reduces-nesting-noise
   (multiple-value-bind (exit-code stdout stderr)
@@ -240,8 +274,46 @@
                  (json-object-field first-item "rule_id")))
       (is (equal "dense-branch"
                  (json-object-field second-item "rule_id")))
+      (is (equal "definition-length-warning-demo"
+                 (json-object-field first-item "definition_name")))
+      (is (equal "dense-branch-demo"
+                 (json-object-field second-item "definition_name")))
       (is (equal 1 (json-object-field first-item "line")))
       (is (equal 3 (json-object-field second-item "line"))))))
+
+(test main-json-emits-definition-name-when-known
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             (fixture-path "findings/overlapping-rules.lisp")))
+    (let* ((json-array (parse-json-output stdout))
+           (items (clint::json-array-items json-array)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 2 (length items)))
+      (is (every (lambda (item)
+                   (equal "overlapping-demo"
+                          (json-object-field item "definition_name")))
+                 items)))))
+
+(test main-json-omits-definition-name-outside-top-level-definition
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format"
+             "json"
+             (fixture-path "findings/grouped-text-mixed-context.lisp")))
+    (let* ((json-array (parse-json-output stdout))
+           (items (clint::json-array-items json-array))
+           (outside-item (first items))
+           (inner-item (second items)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 3 (length items)))
+      (is (not (nth-value 1 (clint::json-object-value outside-item
+                                                      "definition_name"))))
+      (is (equal "grouped-context-demo"
+                 (json-object-field inner-item "definition_name"))))))
 
 (test main-continues-after-parse-failure
   (multiple-value-bind (exit-code stdout stderr)
@@ -616,6 +688,8 @@
     (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
     (is (= 3 (clint/analyzer:source-span-start-line span)))
     (is (= 5 (clint/analyzer:source-span-start-column span)))
+    (is (equal "dense-branch-demo"
+               (clint/analyzer:analysis-diagnostic-definition-name diagnostic)))
     (is (equal '(:lines 9 :forms 9)
                (clint/analyzer:analysis-diagnostic-measured diagnostic)))
     (is (equal '(:lines 12 :forms 8)
@@ -633,6 +707,8 @@
     (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
     (is (= 2 (clint/analyzer:source-span-start-line span)))
     (is (= 3 (clint/analyzer:source-span-start-column span)))
+    (is (equal "inline-call-chain-demo"
+               (clint/analyzer:analysis-diagnostic-definition-name diagnostic)))
     (is (equal '(:depth 4)
                (clint/analyzer:analysis-diagnostic-measured diagnostic)))
     (is (equal '(:depth 3)
@@ -651,6 +727,8 @@
     (is (= 1 (clint/analyzer:source-span-start-line span)))
     (is (= 1 (clint/analyzer:source-span-start-column span)))
     (is (= 31 (clint/analyzer:source-span-end-line span)))
+    (is (equal "definition-length-warning-demo"
+               (clint/analyzer:analysis-diagnostic-definition-name diagnostic)))
     (is (equal '(:lines 31)
                (clint/analyzer:analysis-diagnostic-measured diagnostic)))
     (is (equal '(:warning 30 :error 50)
@@ -680,6 +758,47 @@
     (is (eq :error (clint/analyzer:analysis-diagnostic-severity diagnostic)))
     (is (equal '(:warning 10 :error 20)
                (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
+
+(test analyzer-entrypoint-attaches-definition-name-to-enclosed-diagnostics
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/overlapping-rules.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result)))
+    (is (= 2 (length diagnostics)))
+    (is (every (lambda (diagnostic)
+                 (equal "overlapping-demo"
+                        (clint/analyzer:analysis-diagnostic-definition-name
+                         diagnostic)))
+               diagnostics))))
+
+(test analyzer-entrypoint-leaves-definition-name-nil-outside-top-level-definition
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/grouped-text-mixed-context.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result))
+         (outside-diagnostic (find-diagnostic "dense-branch" diagnostics))
+         (inner-diagnostic (find-diagnostic "inline-call-chain" diagnostics)))
+    (is (= 3 (length diagnostics)))
+    (is (null (clint/analyzer:analysis-diagnostic-definition-name
+               outside-diagnostic)))
+    (is (equal "grouped-context-demo"
+               (clint/analyzer:analysis-diagnostic-definition-name
+                inner-diagnostic)))))
+
+(test analyzer-entrypoint-distinguishes-same-named-defmethods-by-definition-span
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/duplicate-defmethod-inline-call.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result))
+         (first-definition-span
+           (clint/analyzer::analysis-diagnostic-definition-span
+            (first diagnostics)))
+         (second-definition-span
+           (clint/analyzer::analysis-diagnostic-definition-span
+            (second diagnostics))))
+    (is (= 2 (length diagnostics)))
+    (is (equal '("render-item" "render-item")
+               (mapcar #'clint/analyzer:analysis-diagnostic-definition-name
+                       diagnostics)))
+    (is (/= (clint/analyzer:source-span-start-line first-definition-span)
+            (clint/analyzer:source-span-start-line second-definition-span)))))
 
 (test analyzer-entrypoint-default-profile-suppresses-shallower-nesting
   (let* ((result (clint/analyzer:analyze-file
@@ -886,11 +1005,13 @@
   (is (probe-file (fixture-path "clean/multiple-forms.lisp")))
   (is (probe-file (fixture-path "clean/quoted-nesting-skip.lisp")))
   (is (probe-file (fixture-path "findings/dense-branch.lisp")))
+  (is (probe-file (fixture-path "findings/duplicate-defmethod-inline-call.lisp")))
   (is (probe-file
        (fixture-path "reader-errors/package-marker-without-symbol.lisp")))
   (is (probe-file (fixture-path "findings/definition-and-nesting-overlap.lisp")))
   (is (probe-file (fixture-path "findings/definition-length-defmacro.lisp")))
   (is (probe-file (fixture-path "findings/definition-length-warning.lisp")))
+  (is (probe-file (fixture-path "findings/grouped-text-mixed-context.lisp")))
   (is (probe-file (fixture-path "findings/inline-call-chain.lisp")))
   (is (probe-file (fixture-path "findings/nesting-depth.lisp")))
   (is (probe-file (fixture-path "findings/nesting-depth-profile-default.lisp")))

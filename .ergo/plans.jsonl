@@ -52,3 +52,7 @@
 {"type":"state","ts":"2026-04-17T21:00:34.2714266Z","data":{"id":"EGTVF3","state":"doing","ts":"2026-04-17T21:00:34.2714266Z"}}
 {"type":"result","ts":"2026-04-17T21:07:26.4622367Z","data":{"task_id":"EGTVF3","summary":"Added advisory/default/strict profiles with retuned nesting defaults and regression coverage","path":"src\\cli-config.lisp","sha256_at_attach":"6f58d5a16a3174c52a0f7f21e12a18d0c3d5466ad573288de1a60dd1118b585a","mtime_at_attach":"2026-04-17T21:02:24.0566764Z","git_commit_at_attach":"39d045dd8a25db47767daf1c2db567dc3ba3c68c","ts":"2026-04-17T21:07:26.4622367Z"}}
 {"type":"state","ts":"2026-04-17T21:07:26.4762994Z","data":{"id":"EGTVF3","state":"done","ts":"2026-04-17T21:07:26.4762994Z"}}
+{"type":"claim","ts":"2026-04-18T19:33:49.7083058Z","data":{"id":"N5KEM2","agent_id":"gpt-5-codex@codex","ts":"2026-04-18T19:33:49.7083058Z"}}
+{"type":"state","ts":"2026-04-18T19:33:49.7083058Z","data":{"id":"N5KEM2","state":"doing","ts":"2026-04-18T19:33:49.7083058Z"}}
+{"type":"result","ts":"2026-04-18T19:44:42.0422692Z","data":{"task_id":"N5KEM2","summary":"Added definition-aware diagnostic metadata and grouped-text output while keeping JSON flat.","path":"src\\cli-report.lisp","sha256_at_attach":"af1e31d1772fd79ccf2e4a64d7efd2db0447889aa67d5b4e1a18d5e5c9376df5","mtime_at_attach":"2026-04-18T19:37:28.6982216Z","git_commit_at_attach":"2a2fbf12f636bdd7f67616809052221b4388a83d","ts":"2026-04-18T19:44:42.0422692Z"}}
+{"type":"state","ts":"2026-04-18T19:44:42.0584558Z","data":{"id":"N5KEM2","state":"done","ts":"2026-04-18T19:44:42.0584558Z"}}

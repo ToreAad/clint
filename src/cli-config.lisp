@@ -50,7 +50,7 @@
 
 (defparameter +help-flags+ '("--help" "-h"))
 (defparameter +quickstart-command+ "quickstart")
-(defparameter +known-output-formats+ '("text" "json"))
+(defparameter +known-output-formats+ '("text" "grouped-text" "json"))
 (defparameter +known-fail-on-levels+ '("note" "warning" "error" "none"))
 (defparameter +known-profile-names+ clint/analyzer::+known-profile-names+)
 (defparameter *project-config-file-name* ".clint.json")

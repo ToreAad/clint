@@ -16,6 +16,8 @@
   severity
   rule-id
   message
+  definition-name
+  definition-span
   explanation
   suggestion
   measured

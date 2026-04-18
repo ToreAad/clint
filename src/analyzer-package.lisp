@@ -34,6 +34,7 @@
    #:analysis-diagnostic-severity
    #:analysis-diagnostic-rule-id
    #:analysis-diagnostic-message
+   #:analysis-diagnostic-definition-name
    #:analysis-diagnostic-explanation
    #:analysis-diagnostic-suggestion
    #:analysis-diagnostic-measured
