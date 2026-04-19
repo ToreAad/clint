@@ -30,55 +30,57 @@
 (defparameter +advisory-max-branch-forms+ +strict-max-branch-forms+)
 (defparameter +advisory-max-inline-call-depth+ +strict-max-inline-call-depth+)
 
+(defun make-profile-settings-plist (definition-length-warning-threshold
+                                    definition-length-error-threshold
+                                    nesting-depth-warning-threshold
+                                    nesting-depth-error-threshold
+                                    max-branch-lines
+                                    max-branch-forms
+                                    max-inline-call-depth)
+  (list :definition-length-enabled t
+        :definition-length-warning-threshold
+        definition-length-warning-threshold
+        :definition-length-error-threshold
+        definition-length-error-threshold
+        :nesting-depth-enabled t
+        :nesting-depth-warning-threshold
+        nesting-depth-warning-threshold
+        :nesting-depth-error-threshold
+        nesting-depth-error-threshold
+        :dense-branch-enabled t
+        :max-branch-lines max-branch-lines
+        :max-branch-forms max-branch-forms
+        :inline-call-chain-enabled t
+        :max-inline-call-depth max-inline-call-depth))
+
 (defun profile-settings-plist (profile-name)
   (cond ((string= profile-name "advisory")
-         (list :definition-length-enabled t
-               :definition-length-warning-threshold
-               +advisory-definition-length-warning-threshold+
-               :definition-length-error-threshold
-               +advisory-definition-length-error-threshold+
-               :nesting-depth-enabled t
-               :nesting-depth-warning-threshold
-               +advisory-nesting-depth-warning-threshold+
-               :nesting-depth-error-threshold
-               +advisory-nesting-depth-error-threshold+
-               :dense-branch-enabled t
-               :max-branch-lines +advisory-max-branch-lines+
-               :max-branch-forms +advisory-max-branch-forms+
-               :inline-call-chain-enabled t
-               :max-inline-call-depth +advisory-max-inline-call-depth+))
+         (make-profile-settings-plist
+          +advisory-definition-length-warning-threshold+
+          +advisory-definition-length-error-threshold+
+          +advisory-nesting-depth-warning-threshold+
+          +advisory-nesting-depth-error-threshold+
+          +advisory-max-branch-lines+
+          +advisory-max-branch-forms+
+          +advisory-max-inline-call-depth+))
         ((string= profile-name "default")
-         (list :definition-length-enabled t
-               :definition-length-warning-threshold
-               +default-definition-length-warning-threshold+
-               :definition-length-error-threshold
-               +default-definition-length-error-threshold+
-               :nesting-depth-enabled t
-               :nesting-depth-warning-threshold
-               +default-nesting-depth-warning-threshold+
-               :nesting-depth-error-threshold
-               +default-nesting-depth-error-threshold+
-               :dense-branch-enabled t
-               :max-branch-lines +default-max-branch-lines+
-               :max-branch-forms +default-max-branch-forms+
-               :inline-call-chain-enabled t
-               :max-inline-call-depth +default-max-inline-call-depth+))
+         (make-profile-settings-plist
+          +default-definition-length-warning-threshold+
+          +default-definition-length-error-threshold+
+          +default-nesting-depth-warning-threshold+
+          +default-nesting-depth-error-threshold+
+          +default-max-branch-lines+
+          +default-max-branch-forms+
+          +default-max-inline-call-depth+))
         ((string= profile-name "strict")
-         (list :definition-length-enabled t
-               :definition-length-warning-threshold
-               +strict-definition-length-warning-threshold+
-               :definition-length-error-threshold
-               +strict-definition-length-error-threshold+
-               :nesting-depth-enabled t
-               :nesting-depth-warning-threshold
-               +strict-nesting-depth-warning-threshold+
-               :nesting-depth-error-threshold
-               +strict-nesting-depth-error-threshold+
-               :dense-branch-enabled t
-               :max-branch-lines +strict-max-branch-lines+
-               :max-branch-forms +strict-max-branch-forms+
-               :inline-call-chain-enabled t
-               :max-inline-call-depth +strict-max-inline-call-depth+))
+         (make-profile-settings-plist
+          +strict-definition-length-warning-threshold+
+          +strict-definition-length-error-threshold+
+          +strict-nesting-depth-warning-threshold+
+          +strict-nesting-depth-error-threshold+
+          +strict-max-branch-lines+
+          +strict-max-branch-forms+
+          +strict-max-inline-call-depth+))
         (t
          (error "unknown clint profile: ~A" profile-name))))
 
@@ -406,36 +408,55 @@
         (t
          (cst-children-for-walk cst))))
 
+(defun nesting-node-counts-as-depth-p (cst)
+  (and (not (function-like-definition-cst-p cst))
+       (or (member (cst-head-symbol cst)
+                   +ordinary-structural-head-symbols+
+                   :test #'eq)
+           (ordinary-call-cst-p cst))))
+
+(defun nesting-node-depth (cst current-depth)
+  (if (nesting-node-counts-as-depth-p cst)
+      (1+ current-depth)
+      current-depth))
+
+(defun maybe-nesting-depth-diagnostic (path source-index cst node-depth
+                                       current-depth
+                                       warning-threshold error-threshold
+                                       definition-context)
+  (let ((parent-severity (severity-for-thresholds current-depth
+                                                  warning-threshold
+                                                  error-threshold))
+        (node-severity (severity-for-thresholds node-depth
+                                                warning-threshold
+                                                error-threshold)))
+    (when (and node-severity
+               (not (eq node-severity parent-severity)))
+      (make-nesting-depth-diagnostic path
+                                     (cst-span source-index cst)
+                                     node-depth
+                                     warning-threshold
+                                     error-threshold
+                                     node-severity
+                                     :definition-context
+                                     definition-context))))
+
 (defun analyze-nesting-node (path source-index cst current-depth
                              warning-threshold error-threshold
                              definition-context)
   (when (typep cst 'cst:cst)
-    (let* ((counts-as-depth (and (not (function-like-definition-cst-p cst))
-                                 (or (member (cst-head-symbol cst)
-                                             +ordinary-structural-head-symbols+
-                                             :test #'eq)
-                                     (ordinary-call-cst-p cst))))
-           (node-depth (if counts-as-depth
-                           (1+ current-depth)
-                           current-depth))
-           (parent-severity (severity-for-thresholds current-depth
-                                                     warning-threshold
-                                                     error-threshold))
-           (node-severity (severity-for-thresholds node-depth
-                                                   warning-threshold
-                                                   error-threshold))
+    (let* ((node-depth (nesting-node-depth cst current-depth))
            (diagnostics '()))
-      (when (and node-severity
-                 (not (eq node-severity parent-severity)))
-        (push (make-nesting-depth-diagnostic path
-                                             (cst-span source-index cst)
-                                             node-depth
-                                             warning-threshold
-                                             error-threshold
-                                             node-severity
-                                             :definition-context
-                                             definition-context)
-              diagnostics))
+      (let ((diagnostic (maybe-nesting-depth-diagnostic path
+                                                        source-index
+                                                        cst
+                                                        node-depth
+                                                        current-depth
+                                                        warning-threshold
+                                                        error-threshold
+                                                        definition-context)))
+        (when diagnostic
+          (push diagnostic diagnostics)))
       (dolist (child (nesting-children cst))
         (setf diagnostics
               (nconc diagnostics
@@ -503,6 +524,37 @@
     (when elements
       (rest elements))))
 
+(defun if-branch-diagnostics-for-elements (path source-index elements
+                                           max-branch-lines max-branch-forms
+                                           definition-context)
+  (list (when (>= (length elements) 3)
+          (analyze-if-branch path source-index (third elements)
+                             max-branch-lines max-branch-forms
+                             definition-context))
+        (when (>= (length elements) 4)
+          (analyze-if-branch path source-index (fourth elements)
+                             max-branch-lines max-branch-forms
+                             definition-context))))
+
+(defun body-branch-diagnostics-for-elements (path source-index elements
+                                             max-branch-lines max-branch-forms
+                                             definition-context)
+  (list (analyze-body-branch path source-index (cddr elements)
+                             max-branch-lines max-branch-forms
+                             definition-context)))
+
+(defun clause-branch-diagnostics-for-elements (path source-index elements
+                                               max-branch-lines max-branch-forms
+                                               definition-context)
+  (loop for clause in (rest elements)
+        for body = (and (typep clause 'cst:cst)
+                        (clause-body clause))
+        when body
+          collect (analyze-body-branch path source-index body
+                                       max-branch-lines
+                                       max-branch-forms
+                                       definition-context)))
+
 (defun dense-branch-diagnostics-for-cst (path source-index cst
                                          max-branch-lines max-branch-forms
                                          definition-context)
@@ -512,27 +564,26 @@
             (cond ((null elements)
                    '())
                   ((eq head 'if)
-                   (list (when (>= (length elements) 3)
-                           (analyze-if-branch path source-index (third elements)
-                                              max-branch-lines max-branch-forms
-                                              definition-context))
-                         (when (>= (length elements) 4)
-                           (analyze-if-branch path source-index (fourth elements)
-                                              max-branch-lines max-branch-forms
-                                              definition-context))))
+                   (if-branch-diagnostics-for-elements path
+                                                       source-index
+                                                       elements
+                                                       max-branch-lines
+                                                       max-branch-forms
+                                                       definition-context))
                   ((member head '(when unless) :test #'eq)
-                   (list (analyze-body-branch path source-index (cddr elements)
-                                              max-branch-lines max-branch-forms
-                                              definition-context)))
+                   (body-branch-diagnostics-for-elements path
+                                                         source-index
+                                                         elements
+                                                         max-branch-lines
+                                                         max-branch-forms
+                                                         definition-context))
                   ((member head '(cond case) :test #'eq)
-                   (loop for clause in (rest elements)
-                         for body = (and (typep clause 'cst:cst)
-                                         (clause-body clause))
-                         when body
-                           collect (analyze-body-branch path source-index body
-                                                        max-branch-lines
-                                                        max-branch-forms
-                                                        definition-context)))
+                   (clause-branch-diagnostics-for-elements path
+                                                           source-index
+                                                           elements
+                                                           max-branch-lines
+                                                           max-branch-forms
+                                                           definition-context))
                   (t
                    '())))))
 
@@ -562,6 +613,70 @@
                                              :definition-context
                                              definition-context))))))
 
+(defun append-form-diagnostics (diagnostics path source-index forms
+                                definition-length-warning-threshold
+                                definition-length-error-threshold
+                                nesting-depth-warning-threshold
+                                nesting-depth-error-threshold)
+  (nconc diagnostics
+         (definition-length-diagnostics-for-forms
+          path
+          source-index
+          forms
+          definition-length-warning-threshold
+          definition-length-error-threshold)
+         (nesting-depth-diagnostics-for-forms
+          path
+          source-index
+          forms
+          nesting-depth-warning-threshold
+          nesting-depth-error-threshold)))
+
+(defun maybe-push-inline-call-diagnostic (diagnostics path source-index node
+                                          max-inline-call-depth depth-cache
+                                          definition-context)
+  (let ((inline-diagnostic
+          (analyze-inline-call-chain path source-index node
+                                     max-inline-call-depth
+                                     depth-cache
+                                     definition-context)))
+    (when inline-diagnostic
+      (push inline-diagnostic diagnostics)))
+  diagnostics)
+
+(defun walk-form-diagnostics (diagnostics path source-index node
+                              max-branch-lines max-branch-forms
+                              max-inline-call-depth depth-cache
+                              definition-context)
+  (when (typep node 'cst:cst)
+    (setf diagnostics
+          (nconc (dense-branch-diagnostics-for-cst path source-index
+                                                   node
+                                                   max-branch-lines
+                                                   max-branch-forms
+                                                   definition-context)
+                 diagnostics))
+    (setf diagnostics
+          (maybe-push-inline-call-diagnostic diagnostics
+                                             path
+                                             source-index
+                                             node
+                                             max-inline-call-depth
+                                             depth-cache
+                                             definition-context))
+    (dolist (child (cst-children-for-walk node))
+      (setf diagnostics
+            (walk-form-diagnostics diagnostics
+                                   path
+                                   source-index
+                                   child
+                                   max-branch-lines
+                                   max-branch-forms
+                                   max-inline-call-depth
+                                   depth-cache
+                                   definition-context))))
+  diagnostics)
+
 (defun analyze-parsed-forms (path source-index forms
                              &key
                                (definition-length-warning-threshold
@@ -579,39 +694,25 @@
   (let ((diagnostics '())
         (depth-cache (make-hash-table :test #'eq)))
     (setf diagnostics
-          (nconc diagnostics
-                 (definition-length-diagnostics-for-forms
-                  path
-                  source-index
-                  forms
-                  definition-length-warning-threshold
-                  definition-length-error-threshold)
-                 (nesting-depth-diagnostics-for-forms
-                  path
-                  source-index
-                  forms
-                  nesting-depth-warning-threshold
-                  nesting-depth-error-threshold)))
-    (labels ((walk (node definition-context)
-               (when (typep node 'cst:cst)
-                 (setf diagnostics
-                       (nconc (dense-branch-diagnostics-for-cst path source-index
-                                                                node
-                                                                max-branch-lines
-                                                               max-branch-forms
-                                                               definition-context)
-                              diagnostics))
-                 (let ((inline-diagnostic
-                         (analyze-inline-call-chain path source-index node
-                                                    max-inline-call-depth
-                                                    depth-cache
-                                                    definition-context)))
-                   (when inline-diagnostic
-                     (push inline-diagnostic diagnostics)))
-                 (dolist (child (cst-children-for-walk node))
-                   (walk child definition-context)))))
-      (dolist (form forms)
-        (let* ((cst (parsed-form-cst form))
-               (definition-context (definition-context-for-cst source-index cst)))
-          (walk cst definition-context))))
+          (append-form-diagnostics diagnostics
+                                   path
+                                   source-index
+                                   forms
+                                   definition-length-warning-threshold
+                                   definition-length-error-threshold
+                                   nesting-depth-warning-threshold
+                                   nesting-depth-error-threshold))
+    (dolist (form forms)
+      (let* ((cst (parsed-form-cst form))
+             (definition-context (definition-context-for-cst source-index cst)))
+        (setf diagnostics
+              (walk-form-diagnostics diagnostics
+                                     path
+                                     source-index
+                                     cst
+                                     max-branch-lines
+                                     max-branch-forms
+                                     max-inline-call-depth
+                                     depth-cache
+                                     definition-context))))
     (sort-diagnostics diagnostics)))

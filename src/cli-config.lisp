@@ -188,142 +188,197 @@
          (usage-error "unknown rule id: ~A" rule-id)))
   settings)
 
+(defun make-empty-cli-arguments ()
+  (make-cli-arguments :help-requested-p nil
+                      :quickstart-requested-p nil
+                      :input-paths '()
+                      :include-globs '()
+                      :exclude-globs '()
+                      :git-tracked-p nil
+                      :summary-requested-p nil
+                      :enable-disable-operations '()))
+
+(defun cli-arguments-quickstart-compatible-p (result)
+  (and (null (cli-arguments-input-paths result))
+       (null (cli-arguments-enable-disable-operations result))
+       (null (cli-arguments-profile result))
+       (null (cli-arguments-output-format result))
+       (null (cli-arguments-fail-on result))
+       (null (cli-arguments-explicit-config-path result))
+       (null (cli-arguments-include-globs result))
+       (null (cli-arguments-exclude-globs result))
+       (not (cli-arguments-git-tracked-p result))
+       (not (cli-arguments-summary-requested-p result))
+       (null (cli-arguments-definition-length-warning-threshold result))
+       (null (cli-arguments-nesting-depth-warning-threshold result))
+       (null (cli-arguments-max-branch-lines result))
+       (null (cli-arguments-max-branch-forms result))
+       (null (cli-arguments-max-inline-call-depth result))))
+
+(defun require-cli-option-argument (arguments index option)
+  (when (>= index (length arguments))
+    (usage-error "missing value for ~A" option))
+  (nth index arguments))
+
+(defun parse-cli-valued-scalar-option (result arguments value-index option)
+  (cond
+    ((string= option "--format")
+     (setf (cli-arguments-output-format result)
+           (ensure-member-value
+            (string-downcase
+             (require-cli-option-argument arguments value-index option))
+            +known-output-formats+
+            "format"))
+     value-index)
+    ((string= option "--fail-on")
+     (setf (cli-arguments-fail-on result)
+           (ensure-member-value
+            (string-downcase
+             (require-cli-option-argument arguments value-index option))
+            +known-fail-on-levels+
+            "fail-on level"))
+     value-index)
+    ((string= option "--profile")
+     (setf (cli-arguments-profile result)
+           (ensure-known-profile-name
+            (require-cli-option-argument arguments value-index option)
+            :description "profile"))
+     value-index)
+    ((string= option "--config")
+     (setf (cli-arguments-explicit-config-path result)
+           (require-cli-option-argument arguments value-index option))
+     value-index)
+    ((string= option "--include")
+     (push (require-cli-option-argument arguments value-index option)
+           (cli-arguments-include-globs result))
+     value-index)
+    ((string= option "--exclude")
+     (push (require-cli-option-argument arguments value-index option)
+           (cli-arguments-exclude-globs result))
+     value-index)
+    (t
+     nil)))
+
+(defun parse-cli-flag-option (result index option)
+  (cond
+    ((string= option "--git-tracked")
+     (setf (cli-arguments-git-tracked-p result) t)
+     index)
+    ((string= option "--summary")
+     (setf (cli-arguments-summary-requested-p result) t)
+     index)
+    (t
+     nil)))
+
+(defun parse-cli-scalar-option (result arguments index option)
+  (let ((value-index (1+ index)))
+    (or (parse-cli-valued-scalar-option result arguments value-index option)
+        (parse-cli-flag-option result index option))))
+
+(defun parse-cli-toggle-option (result arguments index option)
+  (let ((value-index (1+ index)))
+    (flet ((push-toggle (state)
+             (push (cons state
+                         (ensure-known-rule-id
+                          (require-cli-option-argument arguments value-index option)
+                          :toggle-context-p t))
+                   (cli-arguments-enable-disable-operations result))
+             value-index))
+      (cond
+        ((string= option "--enable")
+         (push-toggle :enable))
+        ((string= option "--disable")
+         (push-toggle :disable))
+        (t
+         nil)))))
+
+(defun parse-cli-threshold-option (result arguments index option)
+  (let ((value-index (1+ index))
+        (value (parse-non-negative-integer
+                (require-cli-option-argument arguments (1+ index) option)
+                option)))
+    (cond
+      ((string= option "--max-function-lines")
+       (setf (cli-arguments-definition-length-warning-threshold result) value)
+       value-index)
+      ((string= option "--max-nesting-depth")
+       (setf (cli-arguments-nesting-depth-warning-threshold result) value)
+       value-index)
+      ((string= option "--max-branch-lines")
+       (setf (cli-arguments-max-branch-lines result) value)
+       value-index)
+      ((string= option "--max-branch-forms")
+       (setf (cli-arguments-max-branch-forms result) value)
+       value-index)
+      ((string= option "--max-inline-call-depth")
+       (setf (cli-arguments-max-inline-call-depth result) value)
+       value-index)
+      (t
+       nil))))
+
+(defun parse-cli-long-option (result arguments index option)
+  (or (parse-cli-scalar-option result arguments index option)
+      (parse-cli-toggle-option result arguments index option)
+      (parse-cli-threshold-option result arguments index option)
+      (usage-error "unknown option: ~A" option)))
+
+(defun finalize-cli-arguments (result)
+  (setf (cli-arguments-input-paths result)
+        (nreverse (cli-arguments-input-paths result))
+        (cli-arguments-include-globs result)
+        (nreverse (cli-arguments-include-globs result))
+        (cli-arguments-exclude-globs result)
+        (nreverse (cli-arguments-exclude-globs result))
+        (cli-arguments-enable-disable-operations result)
+        (nreverse (cli-arguments-enable-disable-operations result)))
+  result)
+
+(defun parse-next-cli-argument (result arguments index parsing-options-p)
+  (let ((argument (nth index arguments)))
+    (cond
+      ((and parsing-options-p
+            (member argument +help-flags+ :test #'string=))
+       (setf (cli-arguments-help-requested-p result) t)
+       (values index parsing-options-p))
+      ((and parsing-options-p
+            (cli-arguments-quickstart-compatible-p result)
+            (string= argument +quickstart-command+))
+       (setf (cli-arguments-quickstart-requested-p result) t)
+       (values index nil))
+      ((and parsing-options-p (string= argument "--"))
+       (values index nil))
+      ((and parsing-options-p
+            (>= (length argument) 2)
+            (string= "--" argument :end1 2 :end2 2))
+       (values (parse-cli-long-option result arguments index argument)
+               parsing-options-p))
+      (t
+       (push argument (cli-arguments-input-paths result))
+       (values index parsing-options-p)))))
+
+(defun validate-cli-arguments (result)
+  (when (and (cli-arguments-quickstart-requested-p result)
+             (cli-arguments-input-paths result))
+    (usage-error "quickstart does not accept input paths"))
+  (when (and (not (cli-arguments-help-requested-p result))
+             (not (cli-arguments-quickstart-requested-p result))
+             (null (cli-arguments-input-paths result))
+             (not (cli-arguments-git-tracked-p result)))
+    (usage-error "expected at least one input path or --git-tracked"))
+  result)
+
 (defun parse-cli-arguments (argv)
   (let ((arguments (mapcar #'stringify-argument argv))
-        (result (make-cli-arguments :help-requested-p nil
-                                    :quickstart-requested-p nil
-                                    :input-paths '()
-                                    :include-globs '()
-                                    :exclude-globs '()
-                                    :git-tracked-p nil
-                                    :summary-requested-p nil
-                                    :enable-disable-operations '()))
+        (result (make-empty-cli-arguments))
         (parsing-options-p t))
-    (labels ((require-argument (index option)
-               (when (>= index (length arguments))
-                 (usage-error "missing value for ~A" option))
-               (nth index arguments)))
-      (loop for index from 0 below (length arguments)
-            do (let ((argument (nth index arguments)))
-                 (cond
-                   ((and parsing-options-p
-                         (member argument +help-flags+ :test #'string=))
-                    (setf (cli-arguments-help-requested-p result) t))
-                   ((and parsing-options-p
-                         (null (cli-arguments-input-paths result))
-                         (null (cli-arguments-enable-disable-operations result))
-                         (null (cli-arguments-profile result))
-                         (null (cli-arguments-output-format result))
-                         (null (cli-arguments-fail-on result))
-                         (null (cli-arguments-explicit-config-path result))
-                         (null (cli-arguments-include-globs result))
-                         (null (cli-arguments-exclude-globs result))
-                         (not (cli-arguments-git-tracked-p result))
-                         (not (cli-arguments-summary-requested-p result))
-                         (null (cli-arguments-definition-length-warning-threshold result))
-                         (null (cli-arguments-nesting-depth-warning-threshold result))
-                         (null (cli-arguments-max-branch-lines result))
-                         (null (cli-arguments-max-branch-forms result))
-                         (null (cli-arguments-max-inline-call-depth result))
-                         (string= argument +quickstart-command+))
-                    (setf (cli-arguments-quickstart-requested-p result) t
-                          parsing-options-p nil))
-                   ((and parsing-options-p (string= argument "--"))
-                    (setf parsing-options-p nil))
-                   ((and parsing-options-p
-                         (>= (length argument) 2)
-                         (string= "--" argument :end1 2 :end2 2))
-                    (cond
-                      ((string= argument "--format")
-                       (setf (cli-arguments-output-format result)
-                             (ensure-member-value
-                              (string-downcase (require-argument (incf index)
-                                                                 argument))
-                              +known-output-formats+
-                              "format")))
-                      ((string= argument "--fail-on")
-                       (setf (cli-arguments-fail-on result)
-                             (ensure-member-value
-                              (string-downcase (require-argument (incf index)
-                                                                 argument))
-                              +known-fail-on-levels+
-                              "fail-on level")))
-                      ((string= argument "--profile")
-                       (setf (cli-arguments-profile result)
-                             (ensure-known-profile-name
-                              (require-argument (incf index) argument)
-                              :description "profile")))
-                      ((string= argument "--config")
-                       (setf (cli-arguments-explicit-config-path result)
-                             (require-argument (incf index) argument)))
-                      ((string= argument "--include")
-                       (push (require-argument (incf index) argument)
-                             (cli-arguments-include-globs result)))
-                      ((string= argument "--exclude")
-                       (push (require-argument (incf index) argument)
-                             (cli-arguments-exclude-globs result)))
-                      ((string= argument "--git-tracked")
-                       (setf (cli-arguments-git-tracked-p result) t))
-                      ((string= argument "--summary")
-                       (setf (cli-arguments-summary-requested-p result) t))
-                      ((string= argument "--enable")
-                       (push (cons :enable
-                                   (ensure-known-rule-id
-                                    (require-argument (incf index) argument)
-                                    :toggle-context-p t))
-                             (cli-arguments-enable-disable-operations result)))
-                      ((string= argument "--disable")
-                       (push (cons :disable
-                                   (ensure-known-rule-id
-                                    (require-argument (incf index) argument)
-                                    :toggle-context-p t))
-                             (cli-arguments-enable-disable-operations result)))
-                      ((string= argument "--max-function-lines")
-                       (setf (cli-arguments-definition-length-warning-threshold result)
-                             (parse-non-negative-integer
-                              (require-argument (incf index) argument)
-                              argument)))
-                      ((string= argument "--max-nesting-depth")
-                       (setf (cli-arguments-nesting-depth-warning-threshold result)
-                             (parse-non-negative-integer
-                              (require-argument (incf index) argument)
-                              argument)))
-                      ((string= argument "--max-branch-lines")
-                       (setf (cli-arguments-max-branch-lines result)
-                             (parse-non-negative-integer
-                              (require-argument (incf index) argument)
-                              argument)))
-                      ((string= argument "--max-branch-forms")
-                       (setf (cli-arguments-max-branch-forms result)
-                             (parse-non-negative-integer
-                              (require-argument (incf index) argument)
-                              argument)))
-                      ((string= argument "--max-inline-call-depth")
-                       (setf (cli-arguments-max-inline-call-depth result)
-                             (parse-non-negative-integer
-                              (require-argument (incf index) argument)
-                              argument)))
-                      (t
-                       (usage-error "unknown option: ~A" argument))))
-                   (t
-                    (push argument (cli-arguments-input-paths result)))))))
-    (setf (cli-arguments-input-paths result)
-          (nreverse (cli-arguments-input-paths result))
-          (cli-arguments-include-globs result)
-          (nreverse (cli-arguments-include-globs result))
-          (cli-arguments-exclude-globs result)
-          (nreverse (cli-arguments-exclude-globs result))
-          (cli-arguments-enable-disable-operations result)
-          (nreverse (cli-arguments-enable-disable-operations result)))
-    (when (and (cli-arguments-quickstart-requested-p result)
-               (cli-arguments-input-paths result))
-      (usage-error "quickstart does not accept input paths"))
-    (when (and (not (cli-arguments-help-requested-p result))
-               (not (cli-arguments-quickstart-requested-p result))
-               (null (cli-arguments-input-paths result))
-               (not (cli-arguments-git-tracked-p result)))
-      (usage-error "expected at least one input path or --git-tracked"))
-    result))
+    (loop for index from 0 below (length arguments)
+          do (multiple-value-setq (index parsing-options-p)
+               (parse-next-cli-argument result
+                                        arguments
+                                        index
+                                        parsing-options-p)))
+    (finalize-cli-arguments result)
+    (validate-cli-arguments result)))
 
 (defun ensure-json-object-with-keys (value allowed-keys description)
   (unless (json-object-p value)
@@ -349,6 +404,69 @@
     (usage-error "~A must be a non-negative integer" description))
   value)
 
+(defun maybe-merge-rule-enabled-flag (settings rule-id object)
+  (multiple-value-bind (enabled enabledp)
+      (json-object-value object "enabled")
+    (when enabledp
+      (set-cli-settings-rule-enabled settings rule-id
+                                     (json-boolean-value
+                                      enabled
+                                      (format nil "rules.~A.enabled" rule-id))))))
+
+(defun merge-definition-length-rule-config (settings object)
+  (multiple-value-bind (warning-threshold presentp)
+      (json-object-value object "warning_threshold")
+    (when presentp
+      (setf (cli-settings-definition-length-warning-threshold settings)
+            (json-integer-value
+             warning-threshold
+             "rules.definition-length.warning_threshold"))))
+  (multiple-value-bind (error-threshold presentp)
+      (json-object-value object "error_threshold")
+    (when presentp
+      (setf (cli-settings-definition-length-error-threshold settings)
+            (json-integer-value
+             error-threshold
+             "rules.definition-length.error_threshold")))))
+
+(defun merge-nesting-depth-rule-config (settings object)
+  (multiple-value-bind (warning-threshold presentp)
+      (json-object-value object "warning_threshold")
+    (when presentp
+      (setf (cli-settings-nesting-depth-warning-threshold settings)
+            (json-integer-value
+             warning-threshold
+             "rules.nesting-depth.warning_threshold"))))
+  (multiple-value-bind (error-threshold presentp)
+      (json-object-value object "error_threshold")
+    (when presentp
+      (setf (cli-settings-nesting-depth-error-threshold settings)
+            (json-integer-value
+             error-threshold
+             "rules.nesting-depth.error_threshold")))))
+
+(defun merge-dense-branch-rule-config (settings object)
+  (multiple-value-bind (max-lines presentp)
+      (json-object-value object "max_lines")
+    (when presentp
+      (setf (cli-settings-max-branch-lines settings)
+            (json-integer-value max-lines
+                                "rules.dense-branch.max_lines"))))
+  (multiple-value-bind (max-forms presentp)
+      (json-object-value object "max_forms")
+    (when presentp
+      (setf (cli-settings-max-branch-forms settings)
+            (json-integer-value max-forms
+                                "rules.dense-branch.max_forms")))))
+
+(defun merge-inline-call-chain-rule-config (settings object)
+  (multiple-value-bind (max-depth presentp)
+      (json-object-value object "max_depth")
+    (when presentp
+      (setf (cli-settings-max-inline-call-depth settings)
+            (json-integer-value max-depth
+                                "rules.inline-call-chain.max_depth")))))
+
 (defun merge-rule-config (settings rule-id value)
   (let ((object (ensure-json-object-with-keys
                  value
@@ -359,102 +477,76 @@
                    "max_forms"
                    "max_depth")
                  (format nil "rules.~A" rule-id))))
-    (multiple-value-bind (enabled enabledp)
-        (json-object-value object "enabled")
-      (when enabledp
-        (set-cli-settings-rule-enabled settings rule-id
-                                       (json-boolean-value
-                                        enabled
-                                        (format nil "rules.~A.enabled" rule-id)))))
+    (maybe-merge-rule-enabled-flag settings rule-id object)
     (cond
       ((string= rule-id clint/analyzer::+definition-length-rule-id+)
-       (multiple-value-bind (warning-threshold presentp)
-           (json-object-value object "warning_threshold")
-         (when presentp
-           (setf (cli-settings-definition-length-warning-threshold settings)
-                 (json-integer-value
-                  warning-threshold
-                  "rules.definition-length.warning_threshold"))))
-       (multiple-value-bind (error-threshold presentp)
-           (json-object-value object "error_threshold")
-         (when presentp
-           (setf (cli-settings-definition-length-error-threshold settings)
-                 (json-integer-value
-                  error-threshold
-                  "rules.definition-length.error_threshold")))))
+       (merge-definition-length-rule-config settings object))
       ((string= rule-id clint/analyzer::+nesting-depth-rule-id+)
-       (multiple-value-bind (warning-threshold presentp)
-           (json-object-value object "warning_threshold")
-         (when presentp
-           (setf (cli-settings-nesting-depth-warning-threshold settings)
-                 (json-integer-value
-                  warning-threshold
-                  "rules.nesting-depth.warning_threshold"))))
-       (multiple-value-bind (error-threshold presentp)
-           (json-object-value object "error_threshold")
-         (when presentp
-           (setf (cli-settings-nesting-depth-error-threshold settings)
-                 (json-integer-value
-                  error-threshold
-                  "rules.nesting-depth.error_threshold")))))
+       (merge-nesting-depth-rule-config settings object))
       ((string= rule-id clint/analyzer::+dense-branch-rule-id+)
-       (multiple-value-bind (max-lines presentp)
-           (json-object-value object "max_lines")
-         (when presentp
-           (setf (cli-settings-max-branch-lines settings)
-                 (json-integer-value max-lines
-                                     "rules.dense-branch.max_lines"))))
-       (multiple-value-bind (max-forms presentp)
-           (json-object-value object "max_forms")
-         (when presentp
-           (setf (cli-settings-max-branch-forms settings)
-                 (json-integer-value max-forms
-                                     "rules.dense-branch.max_forms")))))
+       (merge-dense-branch-rule-config settings object))
       ((string= rule-id clint/analyzer::+inline-call-chain-rule-id+)
-       (multiple-value-bind (max-depth presentp)
-           (json-object-value object "max_depth")
-         (when presentp
-           (setf (cli-settings-max-inline-call-depth settings)
-                 (json-integer-value max-depth
-                                     "rules.inline-call-chain.max_depth")))))))
+       (merge-inline-call-chain-rule-config settings object))))
   settings)
+
+(defun maybe-merge-config-format (settings object description)
+  (multiple-value-bind (output-format presentp)
+      (json-object-value object "format")
+    (when presentp
+      (setf (cli-settings-output-format settings)
+            (json-string-value output-format
+                               +known-output-formats+
+                               (format nil "~A.format" description))))))
+
+(defun maybe-merge-config-fail-on (settings object description)
+  (multiple-value-bind (fail-on presentp)
+      (json-object-value object "fail_on")
+    (when presentp
+      (setf (cli-settings-fail-on settings)
+            (json-string-value fail-on
+                               +known-fail-on-levels+
+                               (format nil "~A.fail_on" description))))))
+
+(defun maybe-merge-config-profile (settings object description)
+  (multiple-value-bind (profile presentp)
+      (json-object-value object "profile")
+    (when presentp
+      (apply-cli-settings-profile settings
+                                  (json-string-value
+                                   profile
+                                   +known-profile-names+
+                                   (format nil "~A.profile" description))))))
+
+(defun maybe-merge-config-rules (settings object description)
+  (multiple-value-bind (rules presentp)
+      (json-object-value object "rules")
+    (when presentp
+      (let ((rules-object (ensure-json-object-with-keys
+                           rules
+                           +known-rule-ids+
+                           (format nil "~A.rules" description))))
+        (mapc (lambda (entry)
+                (merge-rule-config settings (car entry) (cdr entry)))
+              (json-object-entries rules-object))))))
 
 (defun merge-config-object-into-settings (settings value description)
   (let ((object (ensure-json-object-with-keys value
                                               '("format" "fail_on" "profile" "rules")
                                               description)))
-    (multiple-value-bind (output-format presentp)
-        (json-object-value object "format")
-      (when presentp
-        (setf (cli-settings-output-format settings)
-              (json-string-value output-format
-                                 +known-output-formats+
-                                 (format nil "~A.format" description)))))
-    (multiple-value-bind (fail-on presentp)
-        (json-object-value object "fail_on")
-      (when presentp
-        (setf (cli-settings-fail-on settings)
-              (json-string-value fail-on
-                                 +known-fail-on-levels+
-                                 (format nil "~A.fail_on" description)))))
-    (multiple-value-bind (profile presentp)
-        (json-object-value object "profile")
-      (when presentp
-        (apply-cli-settings-profile settings
-                                    (json-string-value
-                                     profile
-                                     +known-profile-names+
-                                     (format nil "~A.profile" description)))))
-    (multiple-value-bind (rules presentp)
-        (json-object-value object "rules")
-      (when presentp
-        (let ((rules-object (ensure-json-object-with-keys
-                             rules
-                             +known-rule-ids+
-                             (format nil "~A.rules" description))))
-          (dolist (entry (json-object-entries rules-object))
-            (merge-rule-config settings (car entry) (cdr entry))))))
+    (maybe-merge-config-format settings object description)
+    (maybe-merge-config-fail-on settings object description)
+    (maybe-merge-config-profile settings object description)
+    (maybe-merge-config-rules settings object description)
     settings))
+
+(defun parse-json-config-content (content resolved-path description)
+  (declare (ignore description))
+  (handler-case
+      (parse-json-string content)
+    (json-parse-error (condition)
+      (usage-error "malformed JSON in ~A: ~A"
+                   (namestring resolved-path)
+                   (json-parse-error-message condition)))))
 
 (defun load-json-config-file (path &key (missing-ok-p nil) (description "config file"))
   (let ((resolved-path (probe-file path)))
@@ -466,13 +558,9 @@
       ((uiop:directory-pathname-p resolved-path)
        (usage-error "~A must be a file, not a directory: ~A" description path))
       (t
-       (let ((content (uiop:read-file-string resolved-path)))
-         (handler-case
-             (parse-json-string content)
-           (json-parse-error (condition)
-             (usage-error "malformed JSON in ~A: ~A"
-                          (namestring resolved-path)
-                          (json-parse-error-message condition)))))))))
+       (parse-json-config-content (uiop:read-file-string resolved-path)
+                                  resolved-path
+                                  description)))))
 
 (defun load-config-layer (settings path description missing-ok-p)
   (let ((json-value (load-json-config-file path
@@ -574,15 +662,19 @@
                #'string<
                :key #'namestring))
 
+(defun directory-source-files (resolved-directory)
+  (remove-if-not #'discoverable-source-path-p
+                 (uiop:directory-files resolved-directory)))
+
+(defun directory-source-children (resolved-directory)
+  (mapcan #'recursive-discover-source-files
+          (sort-paths (uiop:subdirectories resolved-directory))))
+
 (defun recursive-discover-source-files (directory)
   (let ((resolved-directory (uiop:ensure-directory-pathname directory)))
     (unless (built-in-ignored-directory-p resolved-directory)
-      (let ((files
-              (remove-if-not #'discoverable-source-path-p
-                             (uiop:directory-files resolved-directory)))
-            (children
-              (mapcan #'recursive-discover-source-files
-                      (sort-paths (uiop:subdirectories resolved-directory)))))
+      (let ((files (directory-source-files resolved-directory))
+            (children (directory-source-children resolved-directory)))
         (append (sort-paths files)
                 children)))))
 
@@ -607,18 +699,23 @@
   (or (maybe-git-worktree-root directory)
       (usage-error "tracked-file selection requires Git and a Git worktree: --git-tracked")))
 
+(defun split-git-tracked-output (output)
+  (remove "" (uiop:split-string output
+                                :separator
+                                (string #\Newline))
+          :test #'string=))
+
+(defun git-tracked-namestring (relative-path root)
+  (namestring (merge-pathnames relative-path root)))
+
 (defun git-tracked-source-files (directory)
   (let* ((root (git-worktree-root-or-lose directory))
          (output (run-program-output-string '("git" "ls-files") root)))
     (remove-if-not #'discoverable-source-path-p
                    (mapcar (lambda (relative-path)
-                             (namestring
-                              (merge-pathnames relative-path root)))
+                             (git-tracked-namestring relative-path root))
                            (remove-if #'path-in-ignored-directory-p
-                                      (remove "" (uiop:split-string output
-                                                                    :separator
-                                                                    (string #\Newline))
-                                              :test #'string=))))))
+                                      (split-git-tracked-output output))))))
 
 (defun explicit-input-path-or-lose (path)
   (let* ((raw-path (stringify-argument path))
@@ -668,52 +765,65 @@
    (enough-namestring (pathname path)
                       (uiop:ensure-directory-pathname base-directory))))
 
+(defun path-matches-any-glob-p (relative-path globs)
+  (some (lambda (glob)
+          (glob-match-p glob relative-path))
+        globs))
+
 (defun candidate-path-selected-p (path base-directory include-globs exclude-globs)
   (let ((relative-path (relative-selection-path path base-directory)))
     (and (or (null include-globs)
-             (some (lambda (glob)
-                     (glob-match-p glob relative-path))
-                   include-globs))
-         (not (some (lambda (glob)
-                      (glob-match-p glob relative-path))
-                    exclude-globs)))))
+             (path-matches-any-glob-p relative-path include-globs))
+         (not (path-matches-any-glob-p relative-path exclude-globs)))))
 
 (defun dedupe-paths-preserving-order (paths)
   (let ((seen (make-hash-table :test #'equal))
         (result '()))
     (dolist (path paths)
-      (let ((normalized (normalized-path-string (namestring path))))
+      (let ((normalized (normalized-path-string path)))
         (unless (gethash normalized seen)
           (setf (gethash normalized seen) t)
-          (push (namestring path) result))))
+          (push path result))))
     (nreverse result)))
+
+(defun selected-input-path-allowed-p (path selection-base cli-arguments)
+  (candidate-path-selected-p path
+                             selection-base
+                             (cli-arguments-include-globs cli-arguments)
+                             (cli-arguments-exclude-globs cli-arguments)))
+
+(defun collect-input-path-candidate (path)
+  (let ((resolved-path (explicit-input-path-or-lose path)))
+    (if (uiop:directory-pathname-p resolved-path)
+        (recursive-discover-source-files resolved-path)
+        (list resolved-path))))
 
 (defun collect-positional-input-paths (input-paths)
   (let ((candidates '()))
     (dolist (path input-paths)
-      (let ((resolved-path (explicit-input-path-or-lose path)))
-        (if (uiop:directory-pathname-p resolved-path)
-            (setf candidates
-                  (nconc candidates
-                         (recursive-discover-source-files resolved-path)))
-            (push resolved-path candidates))))
+      (setf candidates
+            (nconc candidates
+                   (collect-input-path-candidate path))))
     (nreverse candidates)))
+
+(defun selected-input-path-candidates (cli-arguments working-directory)
+  (let ((candidates (collect-positional-input-paths
+                     (cli-arguments-input-paths cli-arguments))))
+    (when (cli-arguments-git-tracked-p cli-arguments)
+      (setf candidates
+            (nconc candidates
+                   (git-tracked-source-files working-directory))))
+    candidates))
 
 (defun selected-input-paths (cli-arguments)
   (let* ((working-directory (current-working-directory))
          (selection-base (or (maybe-git-worktree-root working-directory)
                              working-directory))
-         (candidates (collect-positional-input-paths
-                      (cli-arguments-input-paths cli-arguments))))
-    (when (cli-arguments-git-tracked-p cli-arguments)
-      (setf candidates
-            (nconc candidates
-                   (git-tracked-source-files working-directory))))
+         (candidates (selected-input-path-candidates cli-arguments
+                                                     working-directory)))
     (dedupe-paths-preserving-order
      (remove-if-not (lambda (path)
-                      (candidate-path-selected-p
-                       path
-                       selection-base
-                       (cli-arguments-include-globs cli-arguments)
-                       (cli-arguments-exclude-globs cli-arguments)))
+                      (selected-input-path-allowed-p path
+                                                     selection-base
+                                                     cli-arguments))
                     candidates))))

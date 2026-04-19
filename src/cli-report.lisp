@@ -82,19 +82,24 @@
       (terpri stream))))
 
 (defun collapse-whitespace (string)
+  (labels ((write-collapsed-character (character saw-whitespace stream)
+             (if (json-whitespace-char-p character)
+                 (progn
+                   (unless saw-whitespace
+                     (write-char #\Space stream))
+                   t)
+                 (progn
+                   (write-char character stream)
+                   nil))))
   (string-trim
    '(#\Space #\Tab #\Newline #\Return #\Page)
    (with-output-to-string (stream)
      (loop with saw-whitespace = nil
            for character across string
-           do (if (find character '(#\Space #\Tab #\Newline #\Return #\Page)
-                        :test #'char=)
-                  (unless saw-whitespace
-                    (write-char #\Space stream)
-                    (setf saw-whitespace t))
-                  (progn
-                    (write-char character stream)
-                    (setf saw-whitespace nil)))))))
+           do (setf saw-whitespace
+                    (write-collapsed-character character
+                                               saw-whitespace
+                                               stream)))))))
 
 (defun write-diagnostic-detail (stream diagnostic &key (indent "  "))
   (let ((explanation (clint/analyzer:analysis-diagnostic-explanation diagnostic)))
@@ -240,22 +245,36 @@
   (or (clint/analyzer:analysis-diagnostic-definition-name diagnostic)
       +outside-top-level-definition-label+))
 
+(defun make-grouped-diagnostic-bucket-for (diagnostic)
+  (make-grouped-diagnostic-bucket
+   :key (diagnostic-group-key diagnostic)
+   :label (diagnostic-group-label diagnostic)
+   :diagnostics (list diagnostic)))
+
+(defun find-grouped-diagnostic-bucket (diagnostic buckets)
+  (find (diagnostic-group-key diagnostic)
+        buckets
+        :test #'equal
+        :key #'grouped-diagnostic-bucket-key))
+
+(defun add-diagnostic-to-bucket (diagnostic bucket)
+  (push diagnostic (grouped-diagnostic-bucket-diagnostics bucket))
+  bucket)
+
+(defun extend-grouped-diagnostic-buckets (diagnostic buckets)
+  (let ((bucket (find-grouped-diagnostic-bucket diagnostic buckets)))
+    (if bucket
+        (progn
+          (add-diagnostic-to-bucket diagnostic bucket)
+          buckets)
+        (append buckets
+                (list (make-grouped-diagnostic-bucket-for diagnostic))))))
+
 (defun collect-grouped-diagnostic-buckets (diagnostics)
   (let ((buckets '()))
     (dolist (diagnostic diagnostics)
-      (let* ((key (diagnostic-group-key diagnostic))
-             (bucket (find key buckets
-                           :test #'equal
-                           :key #'grouped-diagnostic-bucket-key)))
-        (if bucket
-            (push diagnostic (grouped-diagnostic-bucket-diagnostics bucket))
-            (setf buckets
-                  (append buckets
-                          (list
-                           (make-grouped-diagnostic-bucket
-                            :key key
-                            :label (diagnostic-group-label diagnostic)
-                            :diagnostics (list diagnostic))))))))
+      (setf buckets
+            (extend-grouped-diagnostic-buckets diagnostic buckets)))
     (dolist (bucket buckets)
       (setf (grouped-diagnostic-bucket-diagnostics bucket)
             (nreverse (grouped-diagnostic-bucket-diagnostics bucket))))
@@ -277,29 +296,36 @@
                               :detail-indent "      "
                               :include-path-p nil))))
 
+(defun flush-grouped-file-diagnostics (stream current-path current-diagnostics first-file-p)
+  (when current-path
+    (unless first-file-p
+      (terpri stream))
+    (render-grouped-file-diagnostics current-path
+                                    (nreverse current-diagnostics)
+                                    stream)))
+
 (defun render-grouped-text-diagnostics (diagnostics
                                         &optional (stream *standard-output*))
   (let ((current-path nil)
         (current-diagnostics '())
         (first-file-p t))
-    (labels ((flush-current-file ()
-               (when current-path
-                 (unless first-file-p
-                   (terpri stream))
-                 (render-grouped-file-diagnostics current-path
-                                                 (nreverse current-diagnostics)
-                                                 stream)
-                 (setf first-file-p nil))))
-      (dolist (diagnostic diagnostics)
-        (let ((path (clint/analyzer:analysis-diagnostic-path diagnostic)))
-          (cond ((null current-path)
-                 (setf current-path path))
-                ((not (string= current-path path))
-                 (flush-current-file)
-                 (setf current-path path
-                       current-diagnostics '())))
-          (push diagnostic current-diagnostics)))
-      (flush-current-file)))
+    (dolist (diagnostic diagnostics)
+      (let ((path (clint/analyzer:analysis-diagnostic-path diagnostic)))
+        (cond ((null current-path)
+               (setf current-path path))
+              ((not (string= current-path path))
+               (flush-grouped-file-diagnostics stream
+                                              current-path
+                                              current-diagnostics
+                                              first-file-p)
+               (setf current-path path
+                     current-diagnostics '()
+                     first-file-p nil)))
+        (push diagnostic current-diagnostics)))
+    (flush-grouped-file-diagnostics stream
+                                    current-path
+                                    current-diagnostics
+                                    first-file-p))
   (finish-output stream))
 
 (defun render-summary-bucket-section (stream title buckets)
@@ -350,6 +376,20 @@
                    (severity-string
                     (summary-bucket-highest-severity bucket))))))
 
+(defun severity-count-json-entries (summary)
+  (mapcar (lambda (severity)
+            (cons (severity-string severity)
+                  (severity-count
+                   (diagnostic-summary-by-severity summary)
+                   severity)))
+          +summary-severity-order+))
+
+(defun summary-bucket-array (buckets key-name)
+  (make-json-array
+   :items (mapcar (lambda (bucket)
+                    (summary-bucket-json-object bucket key-name))
+                  buckets)))
+
 (defun diagnostic-summary-json-object (summary)
   (make-json-object
    :entries
@@ -362,23 +402,13 @@
           (diagnostic-summary-has-errors summary))
     (cons "by_severity"
           (make-json-object
-           :entries (mapcar
-                     (lambda (severity)
-                       (cons (severity-string severity)
-                             (severity-count
-                              (diagnostic-summary-by-severity summary)
-                              severity)))
-                     +summary-severity-order+)))
+           :entries (severity-count-json-entries summary)))
     (cons "by_rule"
-          (make-json-array
-           :items (mapcar (lambda (bucket)
-                            (summary-bucket-json-object bucket "rule_id"))
-                          (diagnostic-summary-by-rule summary))))
+          (summary-bucket-array (diagnostic-summary-by-rule summary)
+                                "rule_id"))
     (cons "by_file"
-          (make-json-array
-           :items (mapcar (lambda (bucket)
-                            (summary-bucket-json-object bucket "path"))
-                          (diagnostic-summary-by-file summary)))))))
+          (summary-bucket-array (diagnostic-summary-by-file summary)
+                                "path")))))
 
 (defun render-json-summary (diagnostics &optional (stream *standard-output*))
   (write-json-value
@@ -387,71 +417,89 @@
    stream)
   (finish-output stream))
 
+(defun push-diagnostic-json-entry (entries key value)
+  (if value
+      (append entries (list (cons key value)))
+      entries))
+
+(defun diagnostic-core-json-entries (diagnostic span)
+  (flet ((span-start (reader)
+           (or (and span (funcall reader span))
+               1)))
+  (remove nil
+          (list
+           (cons "path"
+                 (clint/analyzer:analysis-diagnostic-path diagnostic))
+           (cons "line"
+                 (span-start #'clint/analyzer:source-span-start-line))
+           (cons "column"
+                 (span-start #'clint/analyzer:source-span-start-column))
+           (cons "severity"
+                 (severity-string
+                  (clint/analyzer:analysis-diagnostic-severity diagnostic)))
+           (cons "rule_id"
+                 (clint/analyzer:analysis-diagnostic-rule-id diagnostic))
+           (cons "definition_name"
+                 (clint/analyzer:analysis-diagnostic-definition-name
+                  diagnostic))
+           (cons "failure_type"
+                 (failure-type-string
+                  (clint/analyzer:analysis-diagnostic-failure-type
+                   diagnostic)))
+           (cons "message"
+                 (clint/analyzer:analysis-diagnostic-message diagnostic)))
+          :key #'cdr)))
+
+(defun diagnostic-span-json-entries (span)
+  (let ((entries '()))
+    (when span
+      (setf entries
+            (push-diagnostic-json-entry
+             entries
+             "end_line"
+             (clint/analyzer:source-span-end-line span)))
+      (setf entries
+            (push-diagnostic-json-entry
+             entries
+             "end_column"
+             (clint/analyzer:source-span-end-column span))))
+    entries))
+
+(defun diagnostic-optional-json-entries (diagnostic)
+  (let ((entries '()))
+    (setf entries
+          (push-diagnostic-json-entry
+           entries
+           "explanation"
+           (clint/analyzer:analysis-diagnostic-explanation diagnostic)))
+    (setf entries
+          (push-diagnostic-json-entry
+           entries
+           "suggestion"
+           (clint/analyzer:analysis-diagnostic-suggestion diagnostic)))
+    (setf entries
+          (push-diagnostic-json-entry
+           entries
+           "measured"
+           (and (clint/analyzer:analysis-diagnostic-measured diagnostic)
+                (plist-json-object
+                 (clint/analyzer:analysis-diagnostic-measured diagnostic)))))
+    (setf entries
+          (push-diagnostic-json-entry
+           entries
+           "threshold"
+           (and (clint/analyzer:analysis-diagnostic-threshold diagnostic)
+                (plist-json-object
+                 (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
+    entries))
+
 (defun diagnostic-json-object (diagnostic)
   (let* ((span (clint/analyzer:analysis-diagnostic-span diagnostic))
-         (entries (list
-                   (cons "path"
-                         (clint/analyzer:analysis-diagnostic-path diagnostic))
-                   (cons "line"
-                         (or (and span
-                                  (clint/analyzer:source-span-start-line span))
-                             1))
-                   (cons "column"
-                         (or (and span
-                                  (clint/analyzer:source-span-start-column span))
-                             1))
-                   (cons "severity"
-                         (severity-string
-                          (clint/analyzer:analysis-diagnostic-severity diagnostic)))
-                   (cons "rule_id"
-                         (clint/analyzer:analysis-diagnostic-rule-id diagnostic))
-                   (cons "definition_name"
-                         (clint/analyzer:analysis-diagnostic-definition-name
-                          diagnostic))
-                   (cons "failure_type"
-                         (failure-type-string
-                          (clint/analyzer:analysis-diagnostic-failure-type
-                           diagnostic)))
-                   (cons "message"
-                         (clint/analyzer:analysis-diagnostic-message diagnostic)))))
+         (entries (diagnostic-core-json-entries diagnostic span)))
     (setf entries
-          (remove nil entries :key #'cdr))
-    (when (and span (clint/analyzer:source-span-end-line span))
-      (setf entries
-            (append entries
-                    (list (cons "end_line"
-                                (clint/analyzer:source-span-end-line span))))))
-    (when (and span (clint/analyzer:source-span-end-column span))
-      (setf entries
-            (append entries
-                    (list (cons "end_column"
-                                (clint/analyzer:source-span-end-column span))))))
-    (when (clint/analyzer:analysis-diagnostic-explanation diagnostic)
-      (setf entries
-            (append entries
-                    (list (cons "explanation"
-                                (clint/analyzer:analysis-diagnostic-explanation
-                                 diagnostic))))))
-    (when (clint/analyzer:analysis-diagnostic-suggestion diagnostic)
-      (setf entries
-            (append entries
-                    (list (cons "suggestion"
-                                (clint/analyzer:analysis-diagnostic-suggestion
-                                 diagnostic))))))
-    (when (clint/analyzer:analysis-diagnostic-measured diagnostic)
-      (setf entries
-            (append entries
-                    (list (cons "measured"
-                                (plist-json-object
-                                 (clint/analyzer:analysis-diagnostic-measured
-                                  diagnostic)))))))
-    (when (clint/analyzer:analysis-diagnostic-threshold diagnostic)
-      (setf entries
-            (append entries
-                    (list (cons "threshold"
-                                (plist-json-object
-                                 (clint/analyzer:analysis-diagnostic-threshold
-                                  diagnostic)))))))
+          (append entries
+                  (diagnostic-span-json-entries span)
+                  (diagnostic-optional-json-entries diagnostic)))
     (make-json-object :entries entries)))
 
 (defun render-json-diagnostics (diagnostics &optional (stream *standard-output*))

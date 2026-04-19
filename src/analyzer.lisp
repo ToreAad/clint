@@ -5,6 +5,57 @@
                                     :analyzer-runtime
                                     (princ-to-string condition)))
 
+(defun resolve-source-path-or-lose (path)
+  (or (probe-file path)
+      (error "Analyzer scaffold could not locate source file: ~A" path)))
+
+(defun analyze-file-diagnostics (source-path source-index forms
+                                 definition-length-warning-threshold
+                                 definition-length-error-threshold
+                                 nesting-depth-warning-threshold
+                                 nesting-depth-error-threshold
+                                 max-branch-lines
+                                 max-branch-forms
+                                 max-inline-call-depth)
+  (handler-case
+      (analyze-parsed-forms
+       source-path
+       source-index
+       forms
+       :definition-length-warning-threshold
+       definition-length-warning-threshold
+       :definition-length-error-threshold
+       definition-length-error-threshold
+       :nesting-depth-warning-threshold
+       nesting-depth-warning-threshold
+       :nesting-depth-error-threshold
+       nesting-depth-error-threshold
+       :max-branch-lines
+       max-branch-lines
+       :max-branch-forms
+       max-branch-forms
+       :max-inline-call-depth
+       max-inline-call-depth)
+    (serious-condition (condition)
+      (values (list (analyzer-runtime-failure-diagnostic source-path condition))
+              :analyzer-runtime))))
+
+(defun build-analysis-result (source-path forms diagnostics parse-failed-p failure-type)
+  (make-analysis-result :path source-path
+                        :forms forms
+                        :diagnostics diagnostics
+                        :parse-failed-p parse-failed-p
+                        :failure-type (or failure-type
+                                          (and parse-failed-p :parse))))
+
+(defun read-source-file-context (path)
+  (let* ((resolved-path (resolve-source-path-or-lose path))
+         (source-path (namestring resolved-path))
+         (content (uiop:read-file-string resolved-path)))
+    (values source-path
+            content
+            (build-source-index content))))
+
 (defun analyze-file (path
                      &key
                        (definition-length-warning-threshold
@@ -19,44 +70,24 @@
                        (max-branch-forms +default-max-branch-forms+)
                        (max-inline-call-depth +default-max-inline-call-depth+))
   "Analyze PATH and return parser output plus stable diagnostics."
-  (let ((resolved-path (probe-file path)))
-    (unless resolved-path
-      (error "Analyzer scaffold could not locate source file: ~A" path))
-    (let* ((source-path (namestring resolved-path))
-           (content (uiop:read-file-string resolved-path))
-           (source-index (build-source-index content)))
-      (multiple-value-bind (forms diagnostics parse-failed-p failure-type)
-          (parse-top-level-forms source-path source-index content)
-        (make-analysis-result :path source-path
-                              :forms forms
-                              :diagnostics (if parse-failed-p
-                                               diagnostics
-                                               (handler-case
-                                                   (analyze-parsed-forms
-                                                    source-path
-                                                    source-index
-                                                    forms
-                                                    :definition-length-warning-threshold
-                                                    definition-length-warning-threshold
-                                                    :definition-length-error-threshold
-                                                    definition-length-error-threshold
-                                                    :nesting-depth-warning-threshold
-                                                    nesting-depth-warning-threshold
-                                                    :nesting-depth-error-threshold
-                                                    nesting-depth-error-threshold
-                                                    :max-branch-lines
-                                                    max-branch-lines
-                                                    :max-branch-forms
-                                                    max-branch-forms
-                                                    :max-inline-call-depth
-                                                    max-inline-call-depth)
-                                                 (serious-condition (condition)
-                                                   (setf failure-type
-                                                         :analyzer-runtime)
-                                                   (list
-                                                    (analyzer-runtime-failure-diagnostic
-                                                     source-path
-                                                     condition)))))
-                              :parse-failed-p parse-failed-p
-                              :failure-type (or failure-type
-                                                (and parse-failed-p :parse)))))))
+  (multiple-value-bind (source-path content source-index)
+      (read-source-file-context path)
+    (multiple-value-bind (forms diagnostics parse-failed-p failure-type)
+        (parse-top-level-forms source-path source-index content)
+      (unless parse-failed-p
+        (multiple-value-setq (diagnostics failure-type)
+          (analyze-file-diagnostics source-path
+                                    source-index
+                                    forms
+                                    definition-length-warning-threshold
+                                    definition-length-error-threshold
+                                    nesting-depth-warning-threshold
+                                    nesting-depth-error-threshold
+                                    max-branch-lines
+                                    max-branch-forms
+                                    max-inline-call-depth)))
+      (build-analysis-result source-path
+                             forms
+                             diagnostics
+                             parse-failed-p
+                             failure-type))))

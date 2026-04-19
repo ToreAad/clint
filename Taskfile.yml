@@ -25,6 +25,12 @@ tasks:
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load test.lisp"'
 
+  lint:
+    desc: Run clint against source and entrypoint Lisp files
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "clint.exe --fail-on warning src run.lisp test.lisp dev.lisp debug.lisp build.lisp build-debug.lisp"'
+
   build:
     desc: Build the release executable with qlot
     platforms: [windows]
