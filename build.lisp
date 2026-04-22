@@ -16,8 +16,12 @@
       (report-unhandled-condition condition)
       (sb-ext:exit :code 2))))
 
+(defparameter *release-executable-name*
+  #+win32 "clint.exe"
+  #-win32 "clint")
+
 (sb-ext:save-lisp-and-die
- "clint.exe"
+ *release-executable-name*
  :toplevel #'clint-release-entry
  :save-runtime-options t
  :executable t)

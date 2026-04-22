@@ -9,8 +9,12 @@
   (sb-ext:exit :code (clint::%main (clint::executable-arguments)
                                    :handle-internal-errors-p nil)))
 
+(defparameter *debug-executable-name*
+  #+win32 "clint-debug.exe"
+  #-win32 "clint-debug")
+
 (sb-ext:save-lisp-and-die
- "clint-debug.exe"
+ *debug-executable-name*
  :toplevel #'clint-debug-entry
  :save-runtime-options t
  :executable t)

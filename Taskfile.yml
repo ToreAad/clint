@@ -3,48 +3,78 @@ version: "3"
 tasks:
   run:
     desc: Run the application entrypoint with qlot
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load run.lisp -- {{.CLI_ARGS}}"'
+        platforms: [windows]
+      - cmd: qlot install
+        platforms: [linux]
+      - cmd: qlot exec sbcl --load run.lisp -- {{.CLI_ARGS}}
+        platforms: [linux]
 
   debug:
     desc: Run the application entrypoint with debug policy and lazy Slynk startup
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load debug.lisp -- {{.CLI_ARGS}}"'
+        platforms: [windows]
+      - cmd: qlot install
+        platforms: [linux]
+      - cmd: qlot exec sbcl --load debug.lisp -- {{.CLI_ARGS}}
+        platforms: [linux]
 
   dev:
     desc: Run the development entrypoint with qlot
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load dev.lisp"'
+        platforms: [windows]
+      - cmd: qlot install
+        platforms: [linux]
+      - cmd: qlot exec sbcl --load dev.lisp
+        platforms: [linux]
 
   test:
     desc: Run the unit test suite with qlot
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load test.lisp"'
+        platforms: [windows]
+      - cmd: qlot install
+        platforms: [linux]
+      - cmd: qlot exec sbcl --load test.lisp
+        platforms: [linux]
 
   lint:
     desc: Run clint against source and entrypoint Lisp files
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "clint.exe --fail-on warning src run.lisp test.lisp dev.lisp debug.lisp build.lisp build-debug.lisp"'
+        platforms: [windows]
+      - cmd: ./clint --fail-on warning src run.lisp test.lisp dev.lisp debug.lisp build.lisp build-debug.lisp
+        platforms: [linux]
 
   build:
     desc: Build the release executable with qlot
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load build.lisp"'
+        platforms: [windows]
+      - cmd: qlot install
+        platforms: [linux]
+      - cmd: qlot exec sbcl --load build.lisp
+        platforms: [linux]
 
   "build:release":
     desc: Build the release executable with qlot
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load build.lisp"'
+        platforms: [windows]
+      - cmd: qlot install
+        platforms: [linux]
+      - cmd: qlot exec sbcl --load build.lisp
+        platforms: [linux]
 
   "build:debug":
     desc: Build the debug executable with qlot
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load build-debug.lisp"'
+        platforms: [windows]
+      - cmd: qlot install
+        platforms: [linux]
+      - cmd: qlot exec sbcl --load build-debug.lisp
+        platforms: [linux]
