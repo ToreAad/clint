@@ -2,3 +2,8 @@
 .copier-answers.yml
 .qlot
 clint.exe
+/clint
+/clint-debug
+/clint-debug.exe
+/result
+/result-*

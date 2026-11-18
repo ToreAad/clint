@@ -1,6 +1,6 @@
 (require :asdf)
 (load "clint.asd")
-(ql:quickload :fiveam)
+(asdf:load-system "fiveam") ; found via Qlot or Nix alike
 
 (handler-case
     (progn

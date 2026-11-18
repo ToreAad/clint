@@ -43,6 +43,24 @@ The helper script looks for Quicklisp at:
 $HOME\quicklisp\setup.lisp
 ```
 
+## Nix
+
+On Linux and macOS, Nix replaces Quicklisp, Qlot and the PowerShell helpers:
+dependencies come from nixpkgs.
+
+```shell
+nix build                    # ./result/bin/clint
+nix build .#clint-debug      # debug policy, lazy Slynk
+nix run . -- src             # analyze without installing
+nix develop                  # sbcl with eclector, fiveam and slynk, plus go-task
+nix flake check              # builds both executables, runs the tests, lints src/
+```
+
+Inside `nix develop`, the Lisp entry points work without Qlot:
+`sbcl --load test.lisp`, `sbcl --load dev.lisp`, `sbcl --load run.lisp -- <paths>`.
+
+Other flakes can use `packages.<system>.default` or `overlays.default`.
+
 ## Install Dependencies
 
 Load the helper into the current PowerShell session:
