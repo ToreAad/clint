@@ -8,7 +8,7 @@ id in =ERGO_ID=. New items get the next free number.
 
 * Build the initial Lisp simplification linter
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :ERGO_ID: 2UJU7V
 :CREATED: [2026-04-08 Wed]
 :END:
@@ -39,7 +39,7 @@ id in =ERGO_ID=. New items get the next free number.
 
 * Improve clint usability for recurring repo workflows
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :ERGO_ID: VZBOV2
 :CREATED: [2026-04-17 Fri]
 :END:

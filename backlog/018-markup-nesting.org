@@ -20,7 +20,7 @@ Nesting depth should flag deep logic, not deep markup written in a Lisp HTML DSL
 - Documented, including how it relates to the wrapper-form discounting task
 
 * Related
-- [[file:016-discount-wrapper-forms.org][HMGX3E]] (discount wrapper and binding forms) is a different heuristic for the same goal: depth that reflects complexity.
+- [[file:016-discount-wrapper-forms.org][016]] (discount wrapper and binding forms) is a different heuristic for the same goal: depth that reflects complexity.
 
 * Evidence
 - clint gave nesting-depth errors on green-stuff's Claude panel markup (src/pages.lisp), where the depth is the HTML tree. The fix was splitting it into helpers (=session-tabs=, =merge-request-card=, ...): tolerable, but churn driven by markup rather than logic.

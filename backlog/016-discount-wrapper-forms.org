@@ -26,7 +26,7 @@ Make nesting depth reflect logical complexity rather than the boilerplate that i
 - The warnings were nearly all depth 6 in ordinary shapes such as =defun > let > handler-case > loop > when=. In practice they were ignored, so warnings carried no signal there
 
 * Related
-- [[file:013-nesting-depth-noise.org][YB4NYV]] (duplicate emission) is complementary: that task reduces how often a deep form is reported, this one changes what counts as deep
+- [[file:013-nesting-depth-noise.org][013]] (duplicate emission) is complementary: that task reduces how often a deep form is reported, this one changes what counts as deep
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
