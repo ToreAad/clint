@@ -1,0 +1,38 @@
+#+TITLE: 013 Reduce nesting-depth noise and strengthen guidance
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Improve clint signal density and repo adoption workflows
+:DEPENDS:
+:ERGO_ID: YB4NYV
+:CREATED: [2026-04-19 Sun]
+:END:
+
+* Goal
+Keep nesting-depth useful during real cleanup passes without flooding the user with nearby duplicate findings.
+
+* Scope
+- Change nesting-depth emission so one definition does not produce a long run of adjacent, low-value depth diagnostics
+- Preserve important signal such as severity transitions or the deepest relevant problem points
+- Improve rule-specific explanation or suggestion text so repeated nesting findings point toward more concrete refactors
+- Add or update fixtures that demonstrate the new reporting policy on deeply nested definitions
+
+* Acceptance criteria
+- Representative deeply nested fixtures emit materially fewer duplicate nesting-depth diagnostics
+- Severity transitions and the most important nesting problems remain visible after the change
+- Updated findings give more targeted guidance than the current generic nesting-depth wording
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: clint-feedback.md
+- Related code: src/analyzer-rules.lisp
+- Related code: src/analyzer-model.lisp
+- Related code: tests/fixtures/findings
+
+* Open questions
+- Whether repeated nesting collapse should be automatic or exposed as an option is still open
+
+* Field evidence (green-stuff, 2026-11-18)
+- Default profile on 1,138 lines of Lisp: 77 nesting-depth findings (68 warnings, all at depth 6, and 9 errors). Single definitions produced long runs for the same nesting: =parse-options= in a launcher script 12 (10 warnings, 2 errors) for one =loop=/=cond=, =run-turn= 7, =login-page= 5
+- The errors led to useful helper extractions. The warnings were ignored. See also the depth-counting task under the same epic

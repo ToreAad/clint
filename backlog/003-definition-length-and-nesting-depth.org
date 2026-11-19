@@ -1,0 +1,37 @@
+#+TITLE: 003 Implement definition-length and nesting-depth diagnostics
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Build the initial Lisp simplification linter
+:DEPENDS: 002
+:ERGO_ID: ZZR364
+:CREATED: [2026-04-08 Wed]
+:END:
+
+* Goal
+Deliver two of the MVP readability rules on top of the shared parser and diagnostic foundation.
+
+* Scope
+- Detect oversized function-like definitions using stable function-form rules from the contract task.
+- Detect excessive structural nesting with documented threshold semantics.
+- Emit actionable messages that include measured values and configured thresholds where practical.
+- Add focused fixtures and tests that prove conservative behavior on ordinary code and findings on intentionally dense code.
+
+* Acceptance criteria
+- =definition-length= emits stable diagnostics for oversized definitions with appropriate spans and measured values.
+- =nesting-depth= emits stable diagnostics when structural depth crosses configured thresholds.
+- Thresholds can be configured through the shared configuration path or CLI wiring planned for later.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: src/
+- Related code: tests/
+
+* Open questions
+- Which top-level forms beyond =defun= count as function-like in the first release.
+
+* Results
+- Added definition-length and nesting-depth rules with thresholds and tests.
+  Path =src/analyzer-rules.lisp=, commit =e612a85406a3477a873018bfbed3ce43dbedf967=, recorded 2026-04-15.

@@ -1,0 +1,37 @@
+#+TITLE: 002 Build parser, spans, and the diagnostic model foundation
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Build the initial Lisp simplification linter
+:DEPENDS: 001
+:ERGO_ID: FSSTBC
+:CREATED: [2026-04-08 Wed]
+:END:
+
+* Goal
+Create the structural analysis foundation that can parse Lisp source, preserve spans, and return stable diagnostics for later rules.
+
+* Scope
+- Implement the parser/reader integration chosen in the contract task.
+- Preserve 1-based start locations and, where practical, end spans for parsed forms.
+- Define the core diagnostic shape with severity, rule ID, message, optional explanation/suggestion, measured values, and thresholds.
+- Implement deterministic parse-failure handling for a single file while allowing later multi-file analysis.
+
+* Acceptance criteria
+- Analyzer code can ingest a valid file and expose parsed structural forms with stable source locations.
+- Parse failures produce deterministic output consistent with the recorded contract.
+- The diagnostic model is reusable by later rule tasks and is covered by unit tests.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: src/
+- Related code: tests/
+
+* Open questions
+- The exact parser library or reader strategy that best preserves spans on the target dialect.
+
+* Results
+- Added Eclector parsing, stable spans, parse diagnostics, and analyzer tests.
+  Path =src/analyzer.lisp=, commit =309968551efbb184f8ea10c4320e855fc47ceab7=, recorded 2026-04-15.

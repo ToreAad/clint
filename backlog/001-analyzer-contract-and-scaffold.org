@@ -1,0 +1,39 @@
+#+TITLE: 001 Lock the initial analyzer contract and scaffold the repo
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Build the initial Lisp simplification linter
+:DEPENDS:
+:ERGO_ID: CPBQUM
+:CREATED: [2026-04-08 Wed]
+:END:
+
+* Goal
+Resolve the open product decisions that materially affect implementation, and create the analyzer package/layout needed for downstream work.
+
+* Scope
+- Choose and record the first-release dialect, parser approach, JSON shape, parse-failure policy, and function-like definition forms.
+- Decide whether the shipped CLI/binary remains =clint= in this repo or gets a more specific user-facing name.
+- Add the initial ASDF/package/file scaffolding for the analyzer, CLI entrypoint, and test fixture layout.
+- Record the chosen assumptions in repo docs or an implementation note so later tasks do not need to rediscover them.
+
+* Acceptance criteria
+- The repo contains a documented first-release analyzer contract covering the section 20 open questions needed for implementation.
+- The system loads a dedicated analyzer entrypoint/package structure without breaking the existing scaffold commands.
+- The chosen CLI/binary naming is explicit in code or docs.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: clint.asd
+- Related code: src/
+- Related code: README.md
+
+* Open questions
+- Whether the repo should keep the =clint= name for the shipped tool or rename the user-facing executable.
+- Whether section 20 decisions should also be reflected back into =design.md=.
+
+* Results
+- Locked the v1 contract, added analyzer scaffolding, pinned Eclector, and added fixture-backed scaffold tests.
+  Path =docs/analyzer-contract.md=, commit =bc5ebe0e20f4a35591f8689282f34b6eeccd7519=, recorded 2026-04-09.

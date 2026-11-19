@@ -1,0 +1,38 @@
+#+TITLE: 006 Add end-to-end fixtures, documentation, and workflow verification
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Build the initial Lisp simplification linter
+:DEPENDS: 005
+:ERGO_ID: QC3Q7S
+:CREATED: [2026-04-08 Wed]
+:END:
+
+* Goal
+Finish the first release with confidence-building fixtures, documented usage, and verification that the analyzer fits human, editor, and agent workflows.
+
+* Scope
+- Add end-to-end fixtures for clean files, files with multiple findings, and files with parse failures.
+- Cover text output, JSON output, exit-code behavior, and representative config overrides in tests.
+- Update README and related docs with invocation examples, rule IDs, output contract, and the workflow expected for editor or agent use.
+- Verify the normal repo commands still work after the analyzer is integrated.
+
+* Acceptance criteria
+- Tests cover representative CLI and analyzer flows, including parse-failure and multi-diagnostic cases.
+- README or adjacent docs explain how to run the tool, interpret diagnostics, and tune thresholds.
+- Verification instructions include the commands needed to exercise the analyzer in this repo.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: README.md
+- Related code: tests/
+- Related code: Taskfile.yml
+
+* Open questions
+- Whether golden-file style output tests or structured diagnostic assertions are the better long-term fit for this repo.
+
+* Results
+- Added CLI coverage, refreshed README, and verified run/test/debug workflows.
+  Path =README.md=, commit =2c53cb7dfc1f88f9fde06831f54371942ae59830=, recorded 2026-04-16.

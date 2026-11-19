@@ -1,0 +1,33 @@
+#+TITLE: 012 Add definition-focused summary views
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Improve clint signal density and repo adoption workflows
+:DEPENDS:
+:ERGO_ID: SXZDMV
+:CREATED: [2026-04-19 Sun]
+:END:
+
+* Goal
+Add summary output that helps users decide which top-level definitions to refactor first.
+
+* Scope
+- Extend summary aggregation beyond files and rules to include top-level definition buckets
+- Add worst-definition ranking for text and JSON summary modes
+- Add CLI controls needed to sort summary output by definition, file, or rule and optionally limit results to the top N
+- Update README examples and regression tests for the new summary behavior
+
+* Acceptance criteria
+- Summary output can surface ranked definition-level results from existing diagnostics
+- Text and JSON summary modes expose consistent definition buckets and stable ordering
+- CLI sorting and top-N behavior are documented and covered by tests
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: clint-feedback.md
+- Related code: src/cli-report.lisp
+- Related code: tests/main.lisp
+
+* Open questions
+- Exact flag names and default sort order remain open at planning time

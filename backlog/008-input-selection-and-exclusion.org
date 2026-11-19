@@ -1,0 +1,42 @@
+#+TITLE: 008 Add repo-safe input selection and exclusion controls
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve clint usability for recurring repo workflows
+:DEPENDS: 007
+:ERGO_ID: NYGGKI
+:CREATED: [2026-04-17 Fri]
+:END:
+
+* Goal
+Make broad repo runs practical by giving users safer file-selection ergonomics than naive recursive discovery.
+
+* Scope
+- Add CLI support for include and exclude controls suitable for real repositories
+- Add sensible built-in ignore behavior for obvious vendor or dependency paths if repository reality supports it
+- Evaluate a tracked-files mode such as =--git-tracked= or equivalent if it fits the current CLI architecture
+- Keep help text and documentation product-generic while documenting the new selection workflow
+
+* Acceptance criteria
+- Users can restrict analysis to an intended subset of files without relying on external shell glue
+- Repo-wide runs avoid common dependency or vendor paths by default or through a clearly documented opt-in mode
+- When a selected file fails during analysis, the reported failure clearly identifies that file
+- CLI help and README document the supported repo-scale file-selection workflow without repo-local wrapper instructions
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Feedback doc: clint-feedback.md
+- Product/design doc: design.md
+- Related code: src/cli-config.lisp
+- Related code: src/cli.lisp
+- Related code: src/main.lisp
+- Related code: README.md
+- Related code: tests/main.lisp
+
+* Open questions
+- Whether tracked-file selection should shell out to Git or require the caller to pass an explicit file list when Git is unavailable
+
+* Results
+- Added directory recursion, include/exclude globs, and git-tracked file selection with repo-safe default ignores.
+  Path =src/cli-config.lisp=, commit =d58bb855f3707dbdbed92787d0abf9e2ee1d0816=, recorded 2026-04-18.

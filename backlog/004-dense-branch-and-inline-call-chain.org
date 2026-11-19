@@ -1,0 +1,37 @@
+#+TITLE: 004 Implement dense-branch and inline-call-chain diagnostics
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Build the initial Lisp simplification linter
+:DEPENDS: 002
+:ERGO_ID: 4LQIUY
+:CREATED: [2026-04-08 Wed]
+:END:
+
+* Goal
+Deliver the remaining two recommended MVP rules with predictable spans, ordering, and low-noise messages.
+
+* Scope
+- Detect dense branch bodies in =if=, =cond=, =case=, =when=, =unless=, or equivalent structural forms.
+- Detect nested inline call chains that should likely be broken into named intermediate steps.
+- Reuse shared measurement helpers so thresholds and reporting remain consistent.
+- Keep overlapping findings sorted and predictable rather than trying to solve de-duplication aggressively in v1.
+
+* Acceptance criteria
+- =dense-branch= reports branch-local spans and measured line/form counts on representative fixtures.
+- =inline-call-chain= reports outer call spans and configurable depth thresholds on representative fixtures.
+- Output ordering for overlapping findings is deterministic and matches the project’s documented rule ordering/sort behavior.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: src/
+- Related code: tests/
+
+* Open questions
+- How ambiguous macro-heavy or reader-conditional forms should be treated when structural intent is unclear.
+
+* Results
+- Added dense-branch and inline-call-chain rules with sorted diagnostics and tests.
+  Path =src/analyzer-rules.lisp=, commit =18a02ad078ea8828718b2553d486c9431e4b777a=, recorded 2026-04-15.

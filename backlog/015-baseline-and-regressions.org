@@ -1,0 +1,34 @@
+#+TITLE: 015 Add baseline and regression workflows
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Improve clint signal density and repo adoption workflows
+:DEPENDS:
+:ERGO_ID: BV4QGH
+:CREATED: [2026-04-19 Sun]
+:END:
+
+* Goal
+Make it practical to introduce =clint= into established repositories and CI without requiring a one-shot cleanup of all existing findings.
+
+* Scope
+- Add a baseline artifact or equivalent workflow that records the current finding set
+- Add at least one regression-focused execution mode that reports only newly introduced or regressed findings against that baseline
+- Define how the workflow interacts with exit codes, JSON output, and normal CLI usage
+- Document a concrete gradual-adoption flow suitable for local development and CI
+
+* Acceptance criteria
+- Users can generate a baseline from current diagnostics and reuse it in later runs
+- Later runs can fail on regressions or new findings without forcing a full repository cleanup first
+- Tests cover unchanged findings, newly introduced findings, and expected exit-code behavior
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: clint-feedback.md
+- Related code: src/cli.lisp
+- Related code: src/cli-json.lisp
+- Related code: tests/main.lisp
+
+* Open questions
+- Whether changed-lines-only support belongs in this first workflow or should be deferred behind baseline/new-findings support

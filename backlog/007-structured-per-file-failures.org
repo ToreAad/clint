@@ -1,0 +1,42 @@
+#+TITLE: 007 Wrap analysis failures into structured per-file diagnostics
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve clint usability for recurring repo workflows
+:DEPENDS:
+:ERGO_ID: 3G3MVO
+:CREATED: [2026-04-17 Fri]
+:END:
+
+* Goal
+Make parser, reader, and analyzer-runtime failures feel like =clint= diagnostics instead of raw SBCL/runtime chatter.
+
+* Scope
+- Introduce a stable internal error classification for parse, reader, and analyzer-runtime failures
+- Ensure every failure is attributed to the current input file in both text and JSON output
+- Keep multi-file runs deterministic by reporting failures per file rather than collapsing into low-level process noise
+- Update tests and README examples to cover the structured failure behavior
+
+* Acceptance criteria
+- Failed analysis of one file produces a stable =clint= diagnostic or error object that identifies the affected file
+- Text output no longer falls back to raw implementation noise for expected per-file analysis failures
+- JSON output exposes machine-readable failure type information suitable for tooling
+- Multi-file execution continues past a failed file when repository reality allows it
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Feedback doc: clint-feedback.md
+- Product/design doc: design.md
+- Related code: src/analyzer-parse.lisp
+- Related code: src/analyzer.lisp
+- Related code: src/cli-json.lisp
+- Related code: src/cli-report.lisp
+- Related code: tests/main.lisp
+
+* Open questions
+- Whether failure payloads should remain part of the existing diagnostic array in JSON mode or move into a separate top-level structure when richer summary output is added
+
+* Results
+- Per-file parse, reader, and runtime diagnostics with JSON failure_type and passing regression tests.
+  Path =src/analyzer.lisp=, commit =39d045dd8a25db47767daf1c2db567dc3ba3c68c=, recorded 2026-04-17.

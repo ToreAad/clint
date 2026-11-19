@@ -1,0 +1,44 @@
+#+TITLE: 010 Add definition-aware grouping to diagnostics and reports
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve clint usability for recurring repo workflows
+:DEPENDS: 007
+:ERGO_ID: N5KEM2
+:CREATED: [2026-04-17 Fri]
+:END:
+
+* Goal
+Shift the review unit from isolated spans toward the enclosing top-level definition when that context is available.
+
+* Scope
+- Capture enclosing top-level definition metadata during analysis when available
+- Include the definition name in diagnostics or report records without losing precise source spans
+- Add a grouped text output mode or equivalent presentation that collapses repeated findings under a single definition heading
+- Extend tests and fixtures to cover grouped output and definition attribution
+
+* Acceptance criteria
+- Diagnostics can surface the enclosing top-level definition name when it is known
+- Users have an output mode that groups nearby findings by definition for review
+- Precise source spans remain available for existing text and JSON consumers
+- Documentation explains when grouping metadata is present and when it may be absent
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Feedback doc: clint-feedback.md
+- Product/design doc: design.md
+- Analyzer contract: docs/analyzer-contract.md
+- Related code: src/analyzer-model.lisp
+- Related code: src/analyzer-rules.lisp
+- Related code: src/cli-json.lisp
+- Related code: src/cli-report.lisp
+- Related code: tests/fixtures
+- Related code: tests/main.lisp
+
+* Open questions
+- Whether definition grouping should be text-only at first or also represented directly in JSON output
+
+* Results
+- Added definition-aware diagnostic metadata and grouped-text output while keeping JSON flat.
+  Path =src/cli-report.lisp=, commit =2a2fbf12f636bdd7f67616809052221b4388a83d=, recorded 2026-04-18.

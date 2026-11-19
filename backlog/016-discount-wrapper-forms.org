@@ -1,0 +1,32 @@
+#+TITLE: 016 Discount wrapper and binding forms in nesting depth
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Improve clint signal density and repo adoption workflows
+:DEPENDS:
+:ERGO_ID: HMGX3E
+:CREATED: [2026-11-18 Wed]
+:END:
+
+* Goal
+Make nesting depth reflect logical complexity rather than the boilerplate that idiomatic Common Lisp wraps around a body.
+
+* Scope
+- Evaluate counting forms that only bind or wrap as zero or reduced depth: =let=/=let*=, =destructuring-bind=, =multiple-value-bind=, =handler-case=/=handler-bind=, =unwind-protect=, =with-*= macros, =progn=. Also evaluate the simpler alternative of raising the default warning threshold
+- Measure before and after on at least three real repositories (clint itself, spectacl, green-stuff), plus the existing fixtures
+- This changes the locked analyzer contract (docs/analyzer-contract.md), so treat it as a deliberate, documented change
+
+* Acceptance criteria
+- A documented rule change (or a documented decision not to change), backed by before/after finding counts per repository
+- The green-stuff definitions that produced errors are still flagged, or there is a written reason why they shouldn't be
+- Fixtures cover the discounted forms
+
+* Evidence
+- green-stuff (1,138 lines of Lisp, web service code) under the default profile: 82 findings, namely 68 nesting-depth warnings (every one at exactly depth 6), 5 inline-call-chain warnings, and 9 nesting-depth errors
+- The 9 errors were worth acting on. Extracting helpers (=create-user-from-invite=, =render-tab-error=, =row-event=, =find-wildcard-route=) made most definitions clearer; one refactor (a command-line option parser) was neutral
+- The warnings were nearly all depth 6 in ordinary shapes such as =defun > let > handler-case > loop > when=. In practice they were ignored, so warnings carried no signal there
+
+* Related
+- [[file:013-nesting-depth-noise.org][YB4NYV]] (duplicate emission) is complementary: that task reduces how often a deep form is reported, this one changes what counts as deep
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

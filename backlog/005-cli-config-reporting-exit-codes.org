@@ -1,0 +1,39 @@
+#+TITLE: 005 Wire CLI flags, config loading, reporting, and exit behavior
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Build the initial Lisp simplification linter
+:DEPENDS: 003 004
+:ERGO_ID: FCE2HV
+:CREATED: [2026-04-08 Wed]
+:END:
+
+* Goal
+Expose the analyzer as a usable command-line tool with stable flags, config precedence, and machine-friendly output.
+
+* Scope
+- Implement single-file and multi-file CLI invocation for the first release path accepted by the repo.
+- Add text and JSON output modes with a documented stable JSON array shape.
+- Support the planned MVP controls: =--format=, =--fail-on=, threshold flags, =--config=, =--enable=, and =--disable=.
+- Apply config precedence of CLI flags over project config, user config, then defaults.
+- Return stable exit codes for success, failing diagnostics, and usage/internal errors.
+
+* Acceptance criteria
+- The tool can be run from the repo’s normal entrypoint and emit valid text or JSON diagnostics.
+- CLI/config settings affect rule thresholds and enabled-state predictably.
+- Exit codes match the documented contract for no findings, failing findings, and tool misuse/internal failure.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: run.lisp
+- Related code: Taskfile.yml
+- Related code: tools/qlot.ps1
+
+* Open questions
+- Whether the first version should support multiple file paths immediately or keep CLI acceptance to a single file until follow-up work.
+
+* Results
+- Implemented CLI flags, JSON config precedence, text/JSON reporting, stable exit codes, and tests.
+  Path =src/main.lisp=, commit =94894866fe8332f486b7a072b9b144dbafbbde1c=, recorded 2026-04-15.

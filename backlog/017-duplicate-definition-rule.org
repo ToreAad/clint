@@ -1,0 +1,27 @@
+#+TITLE: 017 Add a cross-file duplicate-definition rule
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Improve clint signal density and repo adoption workflows
+:DEPENDS:
+:ERGO_ID: GJV7AZ
+:CREATED: [2026-11-19 Thu]
+:END:
+
+* Goal
+Catch a definition that silently replaces another one with the same name elsewhere in the analyzed files.
+
+* Scope
+- New rule =duplicate-definition=: report a function, macro, generic function, variable, class/struct or condition defined more than once across the analyzed set (and within one file), naming every location
+- Let a project declare its own defining macros and what they define, e.g. ={"define-route": {"namespace": "route", "key": [3, ":method", 2]}}= or something simpler, so registries like routes and message handlers are covered too
+- Ignore legitimate repeats: =defmethod=, and forms under =#+=/=#-= alternatives where practical
+
+* Acceptance criteria
+- Fixtures with duplicates across two files and within one file are reported at error severity by default; no false positives on clint's own source or on spectacl
+- Custom definers are documented and covered by a fixture
+- The JSON output carries all locations of each duplicate
+
+* Evidence
+- green-stuff (everything in one package, much of it written by agents) had this happen twice: a second =create-session= silently replaced the login one, and a migration created a second =sessions= table. green-stuff now has its own =check-structure= (src/structure.lisp in green-stuff), which reads the source and is a working reference for this rule. A lint is the natural home for it.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

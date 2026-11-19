@@ -1,0 +1,41 @@
+#+TITLE: 009 Add first-class summary reporting for larger runs
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve clint usability for recurring repo workflows
+:DEPENDS: 007
+:ERGO_ID: USRQ5M
+:CREATED: [2026-04-17 Fri]
+:END:
+
+* Goal
+Provide built-in aggregate views so users can understand large result sets without external JSON post-processing.
+
+* Scope
+- Add a summary mode or grouped JSON mode that reports counts by rule, file, and severity
+- Keep the existing raw diagnostic output available for current tooling consumers
+- Define predictable behavior for how structured errors participate in summary counts
+- Cover text and JSON reporting paths plus regression tests
+
+* Acceptance criteria
+- Users can ask =clint= for aggregate counts without external scripts
+- Summary output answers which rules dominate, which files are worst, and whether any errors remain
+- Existing raw JSON consumers remain supported through a stable default or explicit opt-in mode
+- Tests cover summary output for mixed findings and error cases
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Feedback doc: clint-feedback.md
+- Product/design doc: design.md
+- Related code: src/cli-json.lisp
+- Related code: src/cli-report.lisp
+- Related code: src/cli-config.lisp
+- Related code: tests/main.lisp
+
+* Open questions
+- Whether the summary should be a dedicated =--summary= flag, a new format value, or both
+
+* Results
+- Added opt-in text and JSON summary reporting while preserving raw diagnostic output.
+  Path =src/cli-report.lisp=, commit =bb9745aa8e67262e18dc078eb8eeb1e277a8bbf7=, recorded 2026-04-18.

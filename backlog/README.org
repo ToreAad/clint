@@ -1,0 +1,99 @@
+#+TITLE: clint backlog
+
+One file per item. Each item has a =STATUS= of =TODO=, =DOING= or =DONE=,
+its epic, its dependencies (=DEPENDS=, item numbers) and, once done, the
+recorded results. Items are numbered in the order they were planned.
+Items carried over from the previous tracker (2026-11-19) keep their old
+id in =ERGO_ID=. New items get the next free number.
+
+* Build the initial Lisp simplification linter
+:PROPERTIES:
+:STATUS: TODO
+:ERGO_ID: 2UJU7V
+:CREATED: [2026-04-08 Wed]
+:END:
+
+** Context
+- Implement the first release described in =design.md= in this currently minimal SBCL/ASDF/Qlot scaffold.
+- The repo already has CLI/dev/test/build entrypoints, but no analyzer-specific packages, rules, or fixtures yet.
+
+** References
+- Design doc: design.md
+- Existing entrypoints: run.lisp, dev.lisp, test.lisp, build.lisp
+- Current code layout: src/, tests/, Taskfile.yml
+
+** Planning notes
+- First-pass assumptions: target SBCL/Common Lisp first, emit JSON as an array, treat parse failures as diagnostics for the affected file while continuing other files, and keep the initial cut to the four rules recommended in section 22.
+- =multi-responsibility= and =binding-overload= stay out of the MVP unless implementation work proves they are cheap and low-noise.
+- Open design questions from section 20 should be resolved during the first implementation task before downstream coding proceeds.
+
+** Items
+| #   | Item                                                                                                             | Status |
+|-----+------------------------------------------------------------------------------------------------------------------+--------|
+| 001 | [[file:001-analyzer-contract-and-scaffold.org][Lock the initial analyzer contract and scaffold the repo]]        | DONE   |
+| 002 | [[file:002-parser-spans-diagnostic-model.org][Build parser, spans, and the diagnostic model foundation]]         | DONE   |
+| 003 | [[file:003-definition-length-and-nesting-depth.org][Implement definition-length and nesting-depth diagnostics]]  | DONE   |
+| 004 | [[file:004-dense-branch-and-inline-call-chain.org][Implement dense-branch and inline-call-chain diagnostics]]    | DONE   |
+| 005 | [[file:005-cli-config-reporting-exit-codes.org][Wire CLI flags, config loading, reporting, and exit behavior]]   | DONE   |
+| 006 | [[file:006-end-to-end-fixtures-and-docs.org][Add end-to-end fixtures, documentation, and workflow verification]] | DONE   |
+
+* Improve clint usability for recurring repo workflows
+:PROPERTIES:
+:STATUS: TODO
+:ERGO_ID: VZBOV2
+:CREATED: [2026-04-17 Fri]
+:END:
+
+** Context
+Improve =clint= based on the concrete usability feedback captured in =clint-feedback.md=. The main gaps are failure attribution, repo-scale input ergonomics, noisy defaults for recurring use, and lack of higher-level reporting/grouping for larger runs.
+
+** References
+- Feedback doc: clint-feedback.md
+- Product/design doc: design.md
+- Analyzer contract: docs/analyzer-contract.md
+
+** Planning notes
+- The current CLI already supports text and JSON output plus =--fail-on=, but it does not yet provide summary mode, repo-safe file selection controls, or definition-aware grouping.
+- Current shipped help text still includes repo-local =task run= guidance and should be made product-generic as part of the relevant user-facing changes.
+- This plan assumes backward compatibility for the existing raw JSON array unless a new opt-in grouped or summary format is introduced.
+
+** Items
+| #   | Item                                                                                                       | Status |
+|-----+------------------------------------------------------------------------------------------------------------+--------|
+| 007 | [[file:007-structured-per-file-failures.org][Wrap analysis failures into structured per-file diagnostics]] | DONE   |
+| 008 | [[file:008-input-selection-and-exclusion.org][Add repo-safe input selection and exclusion controls]]       | DONE   |
+| 009 | [[file:009-summary-reporting.org][Add first-class summary reporting for larger runs]]                      | DONE   |
+| 010 | [[file:010-definition-aware-grouping.org][Add definition-aware grouping to diagnostics and reports]]       | DONE   |
+| 011 | [[file:011-retuned-defaults-and-profiles.org][Retune defaults and add reusable lint profiles]]             | DONE   |
+
+* Improve clint signal density and repo adoption workflows
+:PROPERTIES:
+:STATUS: TODO
+:ERGO_ID: DYANWN
+:CREATED: [2026-04-19 Sun]
+:END:
+
+** Context
+- Use the feedback from =clint-feedback.md= to make =clint= easier to keep in a normal development loop.
+- Focus this initiative on noise reduction, definition-level summaries, scoped configuration, and gradual adoption workflows.
+
+** References
+- Feedback doc: clint-feedback.md
+- Analyzer contract: docs/analyzer-contract.md
+- Current reporting/config code: src/cli-report.lisp, src/cli-config.lisp
+
+** Planning notes
+- Assumption: prioritize the four improvements called out in the feedback doc's bottom-line recommendations.
+- Rule-specific guidance improvements are folded into the nesting-depth noise task instead of creating a separate workstream.
+- Autofix support and broader rule expansion stay out of scope for this epic.
+
+** Items
+| #   | Item                                                                                         | Status |
+|-----+----------------------------------------------------------------------------------------------+--------|
+| 012 | [[file:012-definition-focused-summaries.org][Add definition-focused summary views]]          | TODO   |
+| 013 | [[file:013-nesting-depth-noise.org][Reduce nesting-depth noise and strengthen guidance]]     | TODO   |
+| 014 | [[file:014-path-scoped-config.org][Support path-scoped configuration overrides]]             | TODO   |
+| 015 | [[file:015-baseline-and-regressions.org][Add baseline and regression workflows]]             | TODO   |
+| 016 | [[file:016-discount-wrapper-forms.org][Discount wrapper and binding forms in nesting depth]] | TODO   |
+| 017 | [[file:017-duplicate-definition-rule.org][Add a cross-file duplicate-definition rule]]       | TODO   |
+| 018 | [[file:018-markup-nesting.org][Count markup nesting separately from logic nesting]]          | TODO   |

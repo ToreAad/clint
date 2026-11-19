@@ -1,0 +1,29 @@
+#+TITLE: 018 Count markup nesting separately from logic nesting
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Improve clint signal density and repo adoption workflows
+:DEPENDS:
+:ERGO_ID: 43HB47
+:CREATED: [2026-11-19 Thu]
+:END:
+
+* Goal
+Nesting depth should flag deep logic, not deep markup written in a Lisp HTML DSL.
+
+* Scope
+- Treat keyword-headed forms (=(:div ...)=, =(:button.link ...)=, as in Spinneret and cl-who) as markup: don't count them, or count them at a discount, toward nesting-depth
+- Optionally let a project declare markup macros (e.g. =sp:with-html=, =with-html-string=) whose bodies are markup
+- Lisp forms inside markup (=(when ...)=, =(dolist ...)=) still count normally
+
+* Acceptance criteria
+- A fixture with a deep Spinneret page and shallow logic produces no nesting errors; the same depth of logic still does
+- Documented, including how it relates to the wrapper-form discounting task
+
+* Related
+- [[file:016-discount-wrapper-forms.org][HMGX3E]] (discount wrapper and binding forms) is a different heuristic for the same goal: depth that reflects complexity.
+
+* Evidence
+- clint gave nesting-depth errors on green-stuff's Claude panel markup (src/pages.lisp), where the depth is the HTML tree. The fix was splitting it into helpers (=session-tabs=, =merge-request-card=, ...): tolerable, but churn driven by markup rather than logic.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

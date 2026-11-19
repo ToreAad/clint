@@ -1,0 +1,43 @@
+#+TITLE: 011 Retune defaults and add reusable lint profiles
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve clint usability for recurring repo workflows
+:DEPENDS:
+:ERGO_ID: EGTVF3
+:CREATED: [2026-04-17 Fri]
+:END:
+
+* Goal
+Make =clint= easier to run repeatedly by reducing default noise and letting users choose a clear strictness profile.
+
+* Scope
+- Revisit shipped defaults, especially =nesting-depth=, against the feedback from real Common Lisp cleanup work
+- Add named profiles such as =advisory=, =default=, and =strict= if they fit the current config model
+- Evaluate whether tests or tooling paths need separate defaults, presets, or documented guidance
+- Update help, README, config handling, and tests to reflect the new threshold strategy
+
+* Acceptance criteria
+- The default recurring workflow produces less flattening from repeated =nesting-depth= warnings on idiomatic Common Lisp
+- Users can opt into stricter or more advisory settings without hand-editing many individual thresholds
+- CLI and config precedence remain clear and documented
+- Tests cover profile selection or the revised default-threshold behavior
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Feedback doc: clint-feedback.md
+- Product/design doc: design.md
+- Related code: src/analyzer-rules.lisp
+- Related code: src/cli-config.lisp
+- Related code: src/cli.lisp
+- Related code: README.md
+- Related code: tests/main.lisp
+- Related code: tests/fixtures/config
+
+* Open questions
+- Exact profile names and thresholds should be confirmed against real sample output before locking them in permanently
+
+* Results
+- Added advisory/default/strict profiles with retuned nesting defaults and regression coverage
+  Path =src/cli-config.lisp=, commit =39d045dd8a25db47767daf1c2db567dc3ba3c68c=, recorded 2026-04-17.

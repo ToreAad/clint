@@ -1,0 +1,36 @@
+#+TITLE: 014 Support path-scoped configuration overrides
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Improve clint signal density and repo adoption workflows
+:DEPENDS:
+:ERGO_ID: OYZNU4
+:CREATED: [2026-04-19 Sun]
+:END:
+
+* Goal
+Allow repositories to keep different lint expectations for different parts of the tree without losing the current global config model.
+
+* Scope
+- Extend config loading to support path- or glob-scoped override blocks layered on top of existing global settings
+- Define deterministic precedence between built-in defaults, config layers, scoped overrides, and final CLI flags
+- Add fixtures and docs for separate src/ and tests/ policies plus validation failures
+
+* Acceptance criteria
+- Config can apply different thresholds or profiles to matched paths while preserving current global behavior when no scoped overrides are present
+- Precedence across config layers and CLI overrides is documented and covered by tests
+- Malformed or ambiguous scoped config fails with actionable usage errors
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: clint-feedback.md
+- Related code: src/cli-config.lisp
+- Related code: tests/main.lisp
+
+* Open questions
+- The final JSON schema for scoped override blocks is still open
+
+* Field evidence (green-stuff, 2026-11-18)
+- Test files are nested by nature (=test > with-test-env > let > is > ...=), so =tests/= hit nesting errors on almost every test. green-stuff now runs =clint --fail-on error src= and a separate =clint --fail-on none --summary tests= instead of one command with one policy
+- Suggested scope addition: a built-in =tests= profile (e.g. nesting warning 7, error 9, with definition-length relaxed). Repos could then write =--profile tests tests/= without any config file, and scoped config could reference it
