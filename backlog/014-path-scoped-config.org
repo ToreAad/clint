@@ -1,6 +1,6 @@
 #+TITLE: 014 Support path-scoped configuration overrides
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Improve clint signal density and repo adoption workflows
 :DEPENDS:
 :ERGO_ID: OYZNU4
@@ -34,3 +34,11 @@ If the design, acceptance criteria, or repository reality is ambiguous, stop and
 * Field evidence (green-stuff, 2026-11-18)
 - Test files are nested by nature (=test > with-test-env > let > is > ...=), so =tests/= hit nesting errors on almost every test. green-stuff now runs =clint --fail-on error src= and a separate =clint --fail-on none --summary tests= instead of one command with one policy
 - Suggested scope addition: a built-in =tests= profile (e.g. nesting warning 7, error 9, with definition-length relaxed). Repos could then write =--profile tests tests/= without any config file, and scoped config could reference it
+
+* Results
+- Config files accept =overrides=: blocks with =paths= (globs, relative to the declaring config file's directory) and any of =profile=, =fail_on= and =rules=. Each file is analyzed, filtered and judged for the exit code with its own settings: defaults, global config layers, matching overrides in layer and array order, then CLI flags as the final layer. Without overrides nothing changes.
+- Decision on the schema (the open question): an array of blocks rather than an object keyed by glob, so order (and so precedence among overlapping globs) is explicit. =format= and duplicate-definition =definers= are run-wide and rejected inside overrides.
+- Built-in =tests= profile, as the field evidence suggested: =nesting-depth= 7/9, =definition-length= 50/80, =inline-call-chain= depth 4 (assertion wrappers such as =(is (null ...))= add a level to every chain). On green-stuff's tests: default 1 error and 102 warnings (27 nesting, 76 inline-call-chain), =tests= 0 errors and 15 warnings (1 nesting, 14 inline-call-chain). green-stuff can now use one command, =clint --fail-on error src tests= with a =tests/**= override, or =clint --profile tests tests=.
+- Malformed overrides fail with usage errors that name the block: not an array, empty or non-string =paths=, no settings, unknown keys, a bad profile, scoped definers.
+- Fixtures =tests/fixtures/scoped/= (the same code under src/, tests/ and legacy/, and a config with a =tests= override and a =fail_on: none= override) and six invalid-config fixtures. Tests cover scoped profile, scoped fail-on, unchanged global behavior, CLI flags winning, the =tests= profile and the validation errors.
+  Path =src/cli-scopes.lisp=, recorded 2026-11-20.

@@ -27,7 +27,8 @@
   (inline-call-chain-enabled t)
   (max-inline-call-depth clint/analyzer::+default-max-inline-call-depth+)
   (duplicate-definition-enabled t)
-  (definers '()))
+  (definers '())
+  (overrides '()))
 
 (defstruct cli-arguments
   help-requested-p
@@ -548,14 +549,20 @@
                 (merge-rule-config settings (car entry) (cdr entry)))
               (json-object-entries rules-object))))))
 
-(defun merge-config-object-into-settings (settings value description)
+(defun merge-config-object-into-settings (settings value description
+                                          &optional base-directory)
+  "Merge config file VALUE into SETTINGS. Path-scoped \"overrides\" are kept
+in SETTINGS, with BASE-DIRECTORY (the config file's directory) for their
+globs; see src/cli-scopes.lisp."
   (let ((object (ensure-json-object-with-keys value
-                                              '("format" "fail_on" "profile" "rules")
+                                              '("format" "fail_on" "profile"
+                                                "rules" "overrides")
                                               description)))
     (maybe-merge-config-format settings object description)
     (maybe-merge-config-fail-on settings object description)
     (maybe-merge-config-profile settings object description)
     (maybe-merge-config-rules settings object description)
+    (maybe-merge-config-overrides settings object description base-directory)
     settings))
 
 (defun parse-json-config-content (content resolved-path description)
@@ -586,7 +593,9 @@
                                            :missing-ok-p missing-ok-p
                                            :description description)))
     (when json-value
-      (merge-config-object-into-settings settings json-value description)))
+      (merge-config-object-into-settings
+       settings json-value description
+       (uiop:pathname-directory-pathname (truename path)))))
   settings)
 
 (defun apply-cli-overrides (settings cli-arguments)
@@ -621,6 +630,15 @@
   settings)
 
 (defun resolve-cli-settings (cli-arguments)
+  "The settings for the run as a whole: every config layer, then CLI flags.
+Files matched by path-scoped overrides get their own settings from
+SETTINGS-FOR-PATH."
+  (apply-cli-overrides (copy-cli-settings (resolve-config-settings cli-arguments))
+                       cli-arguments))
+
+(defun resolve-config-settings (cli-arguments)
+  "Built-in defaults merged with the user, project and explicit config files,
+before CLI flags."
   (let ((settings (make-cli-settings)))
     (apply-cli-settings-profile settings "default")
     (let ((user-config (user-config-path))
@@ -631,7 +649,7 @@
       (load-config-layer settings project-config "project config" t)
       (when explicit-config
         (load-config-layer settings explicit-config "explicit config" nil)))
-    (apply-cli-overrides settings cli-arguments)))
+    settings))
 
 (defun ensure-cli-arguments-compatible-with-settings (cli-arguments settings)
   (when (and (cli-arguments-summary-requested-p cli-arguments)

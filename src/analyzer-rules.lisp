@@ -1,6 +1,6 @@
 (in-package #:clint/analyzer)
 
-(defparameter +known-profile-names+ '("advisory" "default" "strict"))
+(defparameter +known-profile-names+ '("advisory" "default" "strict" "tests"))
 
 (defparameter +strict-definition-length-warning-threshold+ 30)
 (defparameter +strict-definition-length-error-threshold+ 50)
@@ -29,6 +29,12 @@
 (defparameter +advisory-max-branch-lines+ +strict-max-branch-lines+)
 (defparameter +advisory-max-branch-forms+ +strict-max-branch-forms+)
 (defparameter +advisory-max-inline-call-depth+ +strict-max-inline-call-depth+)
+
+(defparameter +tests-definition-length-warning-threshold+ 50)
+(defparameter +tests-definition-length-error-threshold+ 80)
+(defparameter +tests-nesting-depth-warning-threshold+ 7)
+(defparameter +tests-nesting-depth-error-threshold+ 9)
+(defparameter +tests-max-inline-call-depth+ 4)
 
 (defun make-profile-settings-plist (definition-length-warning-threshold
                                     definition-length-error-threshold
@@ -72,6 +78,15 @@
           +default-max-branch-lines+
           +default-max-branch-forms+
           +default-max-inline-call-depth+))
+        ((string= profile-name "tests")
+         (make-profile-settings-plist
+          +tests-definition-length-warning-threshold+
+          +tests-definition-length-error-threshold+
+          +tests-nesting-depth-warning-threshold+
+          +tests-nesting-depth-error-threshold+
+          +default-max-branch-lines+
+          +default-max-branch-forms+
+          +tests-max-inline-call-depth+))
         ((string= profile-name "strict")
          (make-profile-settings-plist
           +strict-definition-length-warning-threshold+

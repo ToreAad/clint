@@ -19,6 +19,7 @@
                (:file "src/cli-json")
                (:file "src/cli-config")
                (:file "src/cli-duplicates")
+               (:file "src/cli-scopes")
                (:file "src/cli-report")
                (:file "src/cli")
                (:file "src/main")))

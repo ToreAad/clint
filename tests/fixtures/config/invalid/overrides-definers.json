@@ -1,0 +1,2 @@
+{ "overrides": [ { "paths": ["tests/**"],
+                   "rules": { "duplicate-definition": { "definers": {} } } } ] }

@@ -16,7 +16,7 @@
   (format stream "  --git-tracked              Add tracked Lisp files from the current Git worktree.~%")
   (format stream "  --fail-on note|warning|error|none~%")
   (format stream "                              Set the exit-code threshold.~%")
-  (format stream "  --profile advisory|default|strict~%")
+  (format stream "  --profile advisory|default|strict|tests~%")
   (format stream "                              Select built-in rule thresholds.~%")
   (format stream "  --config PATH               Load an explicit JSON config file.~%")
   (format stream "  --enable RULE_ID            Enable a rule after config loading.~%")
@@ -29,7 +29,7 @@
   (format stream "Positional paths may be files or directories. Directories recurse into *.lisp and *.asd files.~%")
   (format stream "Broad selection skips .git, .qlot, .ergo, .serena, vendor, and node_modules by default.~%")
   (format stream "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain, duplicate-definition~%")
-  (format stream "Config precedence: defaults < user config < project config < --config < CLI flags~%")
+  (format stream "Config precedence: defaults < user config < project config < --config < path-scoped overrides < CLI flags~%")
   (finish-output stream))
 
 (defun render-cli-quickstart (&optional (stream *standard-output*))
@@ -58,7 +58,7 @@
   (format stream "  $ clint.exe --profile strict path\\to\\file.lisp~%")
   (format stream "  $ clint.exe --max-function-lines 25 path\\to\\file.lisp~%")
   (format stream "  $ clint.exe --disable dense-branch path\\to\\file.lisp~%~%")
-  (format stream "Profiles: advisory, default, strict~%")
+  (format stream "Profiles: advisory, default, strict, tests~%")
   (format stream "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain, duplicate-definition~%~%")
   (format stream "6. USE CONFIG FILES~%~%")
   (format stream "  $ clint.exe --config .clint.json path\\to\\file.lisp~%")
@@ -100,11 +100,24 @@
    :definers
    (cli-settings-definers settings)))
 
-(defun collect-diagnostics-for-paths (paths settings)
+(defun duplicate-diagnostics-for-run (definitions scope)
+  "duplicate-definition findings across all files, kept where the rule is
+enabled for the file the finding is in."
+  (when (cli-settings-duplicate-definition-enabled (settings-scope-global scope))
+    (remove-if-not (lambda (diagnostic)
+                     (cli-settings-duplicate-definition-enabled
+                      (settings-for-path
+                       scope
+                       (clint/analyzer:analysis-diagnostic-path diagnostic))))
+                   (duplicate-definition-diagnostics definitions))))
+
+(defun collect-diagnostics-for-paths (paths scope)
+  "Diagnostics for PATHS, each file analyzed with its own settings from SCOPE."
   (let ((diagnostics '())
         (definitions '()))
     (dolist (path paths)
-      (let ((result (analyze-input-file path settings)))
+      (let* ((settings (settings-for-path scope path))
+             (result (analyze-input-file path settings)))
         (setf diagnostics
               (nconc diagnostics
                      (filter-enabled-diagnostics
@@ -113,11 +126,8 @@
               definitions
               (append definitions
                       (clint/analyzer:analysis-result-definitions result)))))
-    (when (cli-settings-duplicate-definition-enabled settings)
-      (setf diagnostics
-            (nconc diagnostics
-                   (duplicate-definition-diagnostics definitions))))
-    (clint/analyzer::sort-diagnostics diagnostics)))
+    (clint/analyzer::sort-diagnostics
+     (nconc diagnostics (duplicate-diagnostics-for-run definitions scope)))))
 
 (defun emit-diagnostics (diagnostics settings cli-arguments)
   (cond ((cli-arguments-summary-requested-p cli-arguments)
@@ -136,10 +146,15 @@
          (usage-error "invalid format ~S"
                       (cli-settings-output-format settings)))))
 
-(defun diagnostics-exit-code (diagnostics settings)
+(defun diagnostics-exit-code (diagnostics scope)
+  "1 if any diagnostic meets the fail-on level of its own file, else 0."
   (if (some (lambda (diagnostic)
-              (diagnostic-fails-threshold-p diagnostic
-                                           (cli-settings-fail-on settings)))
+              (diagnostic-fails-threshold-p
+               diagnostic
+               (cli-settings-fail-on
+                (settings-for-path scope
+                                   (clint/analyzer:analysis-diagnostic-path
+                                    diagnostic)))))
             diagnostics)
       1
       0))
@@ -165,19 +180,19 @@
                (render-cli-quickstart)
                 0)
                (t
-                (let* ((settings (resolve-cli-settings cli-arguments))
+                (let* ((scope (make-settings-scope cli-arguments))
                        (validated-settings
                          (ensure-cli-arguments-compatible-with-settings
                           cli-arguments
-                          settings))
+                          (settings-scope-global scope)))
                        (paths (selected-input-paths cli-arguments))
                        (diagnostics (collect-diagnostics-for-paths
                                      paths
-                                     validated-settings)))
+                                     scope)))
                   (emit-diagnostics diagnostics
                                     validated-settings
                                     cli-arguments)
-                  (diagnostics-exit-code diagnostics validated-settings)))))))
+                  (diagnostics-exit-code diagnostics scope)))))))
     (handler-case
         (run-cli)
       (cli-usage-error (condition)

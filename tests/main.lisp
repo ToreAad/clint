@@ -853,6 +853,18 @@
     (assert-invalid-config "config/invalid/unknown-key.json" "unknown key")
     (assert-invalid-config "config/invalid/bad-value.json" "must be a non-negative integer")
     (assert-invalid-config "config/invalid/bad-profile.json" "invalid explicit config.profile")
+    (assert-invalid-config "config/invalid/overrides-not-array.json"
+                           "explicit config.overrides must be an array")
+    (assert-invalid-config "config/invalid/overrides-empty-paths.json"
+                           "explicit config.overrides[0].paths must be a non-empty array of glob strings")
+    (assert-invalid-config "config/invalid/overrides-no-settings.json"
+                           "explicit config.overrides[0] has no settings")
+    (assert-invalid-config "config/invalid/overrides-unknown-key.json"
+                           "unknown key \"format\" in explicit config.overrides[0]")
+    (assert-invalid-config "config/invalid/overrides-bad-profile.json"
+                           "invalid explicit config.overrides[0].profile")
+    (assert-invalid-config "config/invalid/overrides-definers.json"
+                           "definers apply to the whole run")
     (assert-invalid-config "config/invalid/bad-definer.json"
                            "rules.duplicate-definition.definers.define-route.key[0] must be a positive argument number")))
 
@@ -933,6 +945,66 @@
        (list "--format" "json" "--fail-on" "none" (repo-path "src/")))
     (is (= 0 exit-code))
     (is (null (duplicate-items stdout)))))
+
+(defun scoped-nesting-paths (stdout)
+  (mapcar (lambda (item) (file-namestring (json-object-field item "path")))
+          (remove "nesting-depth" (json-output-items stdout)
+                  :test-not #'equal
+                  :key (lambda (item) (json-object-field item "rule_id")))))
+
+(test main-applies-path-scoped-profile
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format" "json"
+             "--config" (fixture-path "scoped/clint.json")
+             (fixture-path "scoped/src/orders.lisp")
+             (fixture-path "scoped/tests/orders-test.lisp")))
+    (is (= 1 exit-code))
+    (is (string= "" stderr))
+    ;; The same depth-6 code warns under src/ but not under the tests profile.
+    (is (equal '("orders.lisp") (scoped-nesting-paths stdout)))))
+
+(test main-keeps-global-behavior-without-overrides
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json"
+             (fixture-path "scoped/src/orders.lisp")
+             (fixture-path "scoped/tests/orders-test.lisp")))
+    (is (= 1 exit-code))
+    (is (equal '("orders.lisp" "orders-test.lisp") (scoped-nesting-paths stdout)))))
+
+(test main-cli-flags-win-over-path-scoped-overrides
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json"
+             "--config" (fixture-path "scoped/clint.json")
+             "--max-nesting-depth" "5"
+             (fixture-path "scoped/tests/orders-test.lisp")))
+    (is (= 1 exit-code))
+    (is (equal '("orders-test.lisp") (scoped-nesting-paths stdout)))))
+
+(test main-applies-path-scoped-fail-on
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json"
+             "--config" (fixture-path "scoped/clint.json")
+             (fixture-path "scoped/legacy/old-orders.lisp")))
+    ;; Reported, but legacy/ never fails the run.
+    (is (= 0 exit-code))
+    (is (equal '("old-orders.lisp") (scoped-nesting-paths stdout))))
+  (multiple-value-bind (exit-code)
+      (run-main-captured
+       (list "--config" (fixture-path "scoped/clint.json")
+             (fixture-path "scoped/legacy/old-orders.lisp")
+             (fixture-path "scoped/src/orders.lisp")))
+    (is (= 1 exit-code))))
+
+(test main-accepts-tests-profile
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--profile" "tests" (fixture-path "scoped/src/orders.lisp")))
+    (is (= 0 exit-code))
+    (is (string= "" stdout))))
 
 (test main-rejects-missing-explicit-config
   (multiple-value-bind (exit-code stdout stderr)

@@ -23,6 +23,7 @@ Built-in profiles:
   - `inline-call-chain`: warning when inline call depth exceeds 3
 - `advisory`: same as `default`, except `nesting-depth` warns at 6 and errors at 8
 - `strict`: same as `default`, except `nesting-depth` warns at 4 and errors at 6
+- `tests`: for test files, where assertions and fixtures nest by nature: `definition-length` warns at 50 lines and errors at 80, `nesting-depth` warns at 7 and errors at 9, `inline-call-chain` allows depth 4
 
 The shipped product default is the `default` profile.
 
@@ -213,7 +214,7 @@ Supported CLI controls:
 - `--exclude GLOB`
 - `--git-tracked`
 - `--fail-on note|warning|error|none`
-- `--profile advisory|default|strict`
+- `--profile advisory|default|strict|tests`
 - `--max-function-lines N`
 - `--max-nesting-depth N`
 - `--max-branch-lines N`
@@ -297,7 +298,8 @@ Summary JSON objects include:
 2. user config at `%APPDATA%\clint\config.json`
 3. project config at `.clint.json`
 4. explicit `--config PATH`
-5. direct CLI flags
+5. path-scoped `overrides` from those files, for matching files
+6. direct CLI flags
 
 Config files use JSON. Example:
 
@@ -341,6 +343,29 @@ Config files use JSON. Example:
 ```
 
 Within one config file, `profile` applies before any explicit `rules` overrides in that same file.
+
+### Path-scoped overrides
+
+A config file can give parts of the tree their own settings with `overrides`, an array of blocks that each have `paths` (globs) and at least one of `profile`, `fail_on` and `rules`:
+
+```json
+{
+  "profile": "default",
+  "overrides": [
+    { "paths": ["tests/**"], "profile": "tests" },
+    { "paths": ["legacy/**"], "fail_on": "none" },
+    { "paths": ["src/generated/*.lisp"], "rules": { "definition-length": { "enabled": false } } }
+  ]
+}
+```
+
+- Globs (`*`, `**`, `?`, as for `--include`) are matched against the file's path relative to the directory of the config file that declares the override. Start a pattern with `**/` to match anywhere, for example in the user config.
+- Precedence for one file: built-in defaults, then the global settings of each config layer (user, project, explicit), then every matching override in layer order and array order, then CLI flags. CLI flags such as `--profile` and `--max-nesting-depth` are the final layer and apply to every file.
+- Within an override, as in a whole file, `profile` applies first and replaces all thresholds; its `rules` then adjust them.
+- `fail_on` in an override sets the exit-code threshold for diagnostics in matching files: `"fail_on": "none"` reports findings there without failing the run.
+- `format` and the duplicate-definition `definers` apply to the whole run and are rejected inside an override, as are unknown keys, empty `paths` and blocks without settings.
+
+Without a config file, `clint --profile tests tests/` gives test code the relaxed profile directly.
 
 On the CLI, `--profile` applies before later `--enable`, `--disable`, and `--max-*` overrides.
 
