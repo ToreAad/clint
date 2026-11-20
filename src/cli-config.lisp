@@ -40,6 +40,8 @@
   summary-requested-p
   (summary-view "all")
   summary-top
+  baseline-path
+  write-baseline-path
   explicit-config-path
   enable-disable-operations
   profile
@@ -222,6 +224,8 @@
        (not (cli-arguments-git-tracked-p result))
        (not (cli-arguments-summary-requested-p result))
        (null (cli-arguments-summary-top result))
+       (null (cli-arguments-baseline-path result))
+       (null (cli-arguments-write-baseline-path result))
        (string= (cli-arguments-summary-view result) "all")
        (null (cli-arguments-definition-length-warning-threshold result))
        (null (cli-arguments-nesting-depth-warning-threshold result))
@@ -269,6 +273,14 @@
              (require-cli-option-argument arguments value-index option))
             +summary-views+
             "summary view"))
+     value-index)
+    ((string= option "--baseline")
+     (setf (cli-arguments-baseline-path result)
+           (require-cli-option-argument arguments value-index option))
+     value-index)
+    ((string= option "--write-baseline")
+     (setf (cli-arguments-write-baseline-path result)
+           (require-cli-option-argument arguments value-index option))
      value-index)
     ((string= option "--top")
      (setf (cli-arguments-summary-top result)
@@ -389,6 +401,9 @@
                  (string/= (cli-arguments-summary-view result) "all"))
              (not (cli-arguments-summary-requested-p result)))
     (usage-error "--summary-by and --top only apply with --summary"))
+  (when (and (cli-arguments-baseline-path result)
+             (cli-arguments-write-baseline-path result))
+    (usage-error "use either --baseline or --write-baseline, not both"))
   (when (and (cli-arguments-quickstart-requested-p result)
              (cli-arguments-input-paths result))
     (usage-error "quickstart does not accept input paths"))

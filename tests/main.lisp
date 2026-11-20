@@ -1075,6 +1075,124 @@
     (is (= 0 exit-code))
     (is (string= "" stdout))))
 
+;;; Baselines
+
+(defun call-with-baseline-sandbox (thunk)
+  "Call THUNK with a fresh directory holding a copy of summary/ranking.lisp."
+  (let ((directory (uiop:ensure-directory-pathname
+                    (merge-pathnames (format nil "clint-baseline-~36R/" (random (expt 36 8)))
+                                     (uiop:temporary-directory)))))
+    (ensure-directories-exist directory)
+    (unwind-protect
+         (progn
+           (uiop:copy-file (fixture-path "summary/ranking.lisp")
+                           (merge-pathnames "ranking.lisp" directory))
+           (funcall thunk directory))
+      (uiop:delete-directory-tree directory :validate t))))
+
+(defun sandbox-file (directory name)
+  (namestring (merge-pathnames name directory)))
+
+(defun edit-sandbox-source (directory function)
+  "Replace ranking.lisp in DIRECTORY with FUNCTION applied to its text."
+  (let* ((path (sandbox-file directory "ranking.lisp"))
+         (text (uiop:read-file-string path)))
+    (with-open-file (stream path :direction :output :if-exists :supersede)
+      (write-string (funcall function text) stream))))
+
+(defun run-with-baseline (directory &rest extra)
+  (run-main-captured (append (list "--baseline" (sandbox-file directory "baseline.json"))
+                             extra
+                             (list (sandbox-file directory "ranking.lisp")))))
+
+(test main-writes-and-applies-a-baseline
+  (call-with-baseline-sandbox
+   (lambda (directory)
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-main-captured (list "--write-baseline" (sandbox-file directory "baseline.json")
+                                  (sandbox-file directory "ranking.lisp")))
+       (is (= 0 exit-code))
+       (is (string= "" stdout))
+       (is (search "wrote a baseline of 5 findings" stderr)))
+     (let* ((baseline (parse-json-output
+                       (uiop:read-file-string (sandbox-file directory "baseline.json"))))
+            (first-entry (first (clint::json-array-items
+                                 (json-object-field baseline "findings")))))
+       (is (equal 1 (json-object-field baseline "version")))
+       (is (equal "ranking.lisp" (json-object-field first-entry "path"))))
+     (multiple-value-bind (exit-code stdout stderr) (run-with-baseline directory)
+       (is (= 0 exit-code))
+       (is (string= "" stdout))
+       (is (search "5 known findings in baseline" stderr))))))
+
+(test main-baseline-ignores-moved-code
+  (call-with-baseline-sandbox
+   (lambda (directory)
+     (run-main-captured (list "--write-baseline" (sandbox-file directory "baseline.json")
+                              (sandbox-file directory "ranking.lisp")))
+     (edit-sandbox-source directory
+                          (lambda (text)
+                            (format nil ";;; Moved down by a header.~%~%~%~A" text)))
+     (is (= 0 (run-with-baseline directory))))))
+
+(test main-baseline-reports-new-findings
+  (call-with-baseline-sandbox
+   (lambda (directory)
+     (run-main-captured (list "--write-baseline" (sandbox-file directory "baseline.json")
+                              (sandbox-file directory "ranking.lisp")))
+     (edit-sandbox-source directory
+                          (lambda (text)
+                            (format nil "~A~%(defun another-warning (value)~%  (render (finalize (normalize (trim value)))))~%"
+                                    text)))
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-with-baseline directory "--format" "json")
+       (let ((items (json-output-items stdout)))
+         (is (= 1 exit-code))
+         (is (= 1 (length items)))
+         (is (equal "another-warning" (json-object-field (first items) "definition_name")))
+         (is (search "5 known findings" stderr)))))))
+
+(test main-baseline-reports-worse-severity
+  (call-with-baseline-sandbox
+   (lambda (directory)
+     (run-main-captured (list "--write-baseline" (sandbox-file directory "baseline.json")
+                              (sandbox-file directory "ranking.lisp")))
+     ;; one-warning's call chain grows: still one finding, but now
+     ;; nesting-depth errors too.
+     (edit-sandbox-source directory
+                          (lambda (text)
+                            (let ((old "(render (finalize (normalize (trim value)))))")
+                                  (position (search "(defun one-warning" text)))
+                              (concatenate 'string
+                                           (subseq text 0 position)
+                                           (substitute-string-once
+                                            (subseq text position) old
+                                            "(a (b (c (d (e (f (g (h value)))))))))")))))
+     (multiple-value-bind (exit-code stdout) (run-with-baseline directory "--format" "json")
+       (is (= 1 exit-code))
+       (is (find "error" (json-output-items stdout)
+                 :test #'equal
+                 :key (lambda (item) (json-object-field item "severity"))))))))
+
+(defun substitute-string-once (text old new)
+  (let ((position (search old text)))
+    (concatenate 'string (subseq text 0 position) new
+                 (subseq text (+ position (length old))))))
+
+(test main-rejects-bad-baseline-usage
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured (list "--baseline" (fixture-path "config/invalid/bad-baseline.json")
+                               (fixture-path "summary/ranking.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "count must be a positive integer" stderr)))
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured (list "--baseline" "a.json" "--write-baseline" "b.json"
+                               (fixture-path "summary/ranking.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "use either --baseline or --write-baseline" stderr))))
+
 (test main-rejects-missing-explicit-config
   (multiple-value-bind (exit-code stdout stderr)
       (run-main-captured

@@ -228,6 +228,8 @@ Supported CLI controls:
 - `--summary`
 - `--summary-by all|definition|file|rule`
 - `--top N`
+- `--write-baseline FILE`
+- `--baseline FILE`
 - `--include GLOB`
 - `--exclude GLOB`
 - `--git-tracked`
@@ -311,6 +313,21 @@ Summary JSON objects include:
 - `by_definition`: objects with `path`, `line`, `definition_name`, `count`, `highest_severity` and `rules`, worst first
 
 With `--summary-by`, only the chosen `by_*` array is present. `--top N` truncates each array; the counts above it stay totals.
+
+## Gradual adoption with a baseline
+
+To adopt `clint` in a codebase that already has findings, record them once and fail only on new ones:
+
+```sh
+clint --write-baseline clint-baseline.json src   # records current findings, exits 0
+git add clint-baseline.json
+clint --baseline clint-baseline.json src         # in CI and locally
+```
+
+- A finding is identified by its file (relative to the baseline file's directory), rule, severity and enclosing definition, with a count, not by line: code that moves keeps its findings known. A definition with three known warnings of one rule stays quiet; a fourth is new.
+- A finding that gets worse is new: severity is part of the identity, so a definition whose nesting goes from warning to error fails the run.
+- With `--baseline`, output (text, JSON, grouped text, summary) and the exit code cover only the findings beyond the baseline; JSON keeps the plain array shape. The number of known findings is printed to stderr.
+- Refresh the baseline with `--write-baseline` after cleanups so fixed findings can't come back unnoticed. `--write-baseline` and `--baseline` can't be combined; a malformed baseline file is a usage error (exit 2).
 
 ## Configuration
 

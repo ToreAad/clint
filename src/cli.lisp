@@ -14,6 +14,8 @@
   (format stream "  --summary-by all|definition|file|rule~%")
   (format stream "                              Show only one ranking in the summary (default all).~%")
   (format stream "  --top N                     Keep the first N entries of each summary ranking.~%")
+  (format stream "  --write-baseline FILE       Record current findings in FILE and exit 0.~%")
+  (format stream "  --baseline FILE             Report and fail only on findings beyond FILE.~%")
   (format stream "  --include GLOB             Keep only files matching a glob.~%")
   (format stream "  --exclude GLOB             Skip files matching a glob.~%")
   (format stream "  --git-tracked              Add tracked Lisp files from the current Git worktree.~%")
@@ -65,10 +67,14 @@
   (format stream "  $ clint.exe --disable dense-branch path\\to\\file.lisp~%~%")
   (format stream "Profiles: advisory, default, strict, tests~%")
   (format stream "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain, duplicate-definition~%~%")
-  (format stream "6. USE CONFIG FILES~%~%")
+  (format stream "6. ADOPT GRADUALLY~%~%")
+  (format stream "  $ clint.exe --write-baseline clint-baseline.json src~%")
+  (format stream "  $ clint.exe --baseline clint-baseline.json src~%")
+  (format stream "Commit the baseline; later runs report and fail only on new or worse findings.~%~%")
+  (format stream "7. USE CONFIG FILES~%~%")
   (format stream "  $ clint.exe --config .clint.json path\\to\\file.lisp~%")
   (format stream "Precedence: defaults < user config < project config < --config < CLI flags~%~%")
-  (format stream "7. NEXT STEPS~%~%")
+  (format stream "8. NEXT STEPS~%~%")
   (format stream "  - Run `clint.exe --help` for the full CLI reference.~%")
   (format stream "  - Use JSON mode for editor or agent integrations.~%")
   (finish-output stream))
@@ -168,6 +174,22 @@ enabled for the file the finding is in."
       1
       0))
 
+(defun finish-run (diagnostics scope settings cli-arguments)
+  "Write a baseline, or report the DIAGNOSTICS (those beyond the baseline,
+with --baseline); return the exit code."
+  (let ((write-path (cli-arguments-write-baseline-path cli-arguments))
+        (baseline-path (cli-arguments-baseline-path cli-arguments)))
+    (if write-path
+        (progn (write-baseline-file diagnostics write-path)
+               0)
+        (multiple-value-bind (reported known)
+            (if baseline-path
+                (diagnostics-beyond-baseline diagnostics baseline-path)
+                (values diagnostics 0))
+          (emit-diagnostics reported settings cli-arguments)
+          (report-baseline-matches known baseline-path)
+          (diagnostics-exit-code reported scope)))))
+
 (defun report-usage-error (condition &optional (stream *error-output*))
   (format stream "~A~%" (cli-usage-error-message condition))
   (finish-output stream)
@@ -198,10 +220,8 @@ enabled for the file the finding is in."
                        (diagnostics (collect-diagnostics-for-paths
                                      paths
                                      scope)))
-                  (emit-diagnostics diagnostics
-                                    validated-settings
-                                    cli-arguments)
-                  (diagnostics-exit-code diagnostics scope)))))))
+                  (finish-run diagnostics scope validated-settings
+                              cli-arguments)))))))
     (handler-case
         (run-cli)
       (cli-usage-error (condition)

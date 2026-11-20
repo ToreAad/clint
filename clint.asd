@@ -21,6 +21,7 @@
                (:file "src/cli-duplicates")
                (:file "src/cli-scopes")
                (:file "src/cli-report")
+               (:file "src/cli-baseline")
                (:file "src/cli")
                (:file "src/main")))
 

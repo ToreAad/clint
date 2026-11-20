@@ -1,6 +1,6 @@
 #+TITLE: 015 Add baseline and regression workflows
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Improve clint signal density and repo adoption workflows
 :DEPENDS:
 :ERGO_ID: BV4QGH
@@ -32,3 +32,10 @@ If the design, acceptance criteria, or repository reality is ambiguous, stop and
 
 * Open questions
 - Whether changed-lines-only support belongs in this first workflow or should be deferred behind baseline/new-findings support
+
+* Results
+- =--write-baseline FILE= records the run's findings (JSON: =version= and =findings= with =path= relative to the baseline's directory, =rule_id=, =severity=, =definition_name=, =count=) and exits 0. =--baseline FILE= drops findings the baseline accounts for; output in every format and the exit code cover only the rest, and stderr says how many were known.
+- Identity is file, rule, severity and definition, with counts, not line numbers, so moving code doesn't create "new" findings, and a severity increase is a regression. Within an identity the first COUNT findings (in sorted order) count as known.
+- Decision on the open question: changed-lines-only mode is deferred. Baseline plus new-findings covers adoption without needing git diffs, and works the same locally and in CI.
+- Tests (in a temporary copy of =tests/fixtures/summary/ranking.lisp=): write and reuse a baseline (exit 0, nothing shown), moved code stays known, a new definition's finding is reported alone with exit 1, a worse finding fails, malformed baseline and =--baseline= with =--write-baseline= are usage errors. README has a gradual-adoption section; =--help= and quickstart list the flags.
+  Path =src/cli-baseline.lisp=, recorded 2026-11-20.
