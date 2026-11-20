@@ -23,9 +23,10 @@
   (step-22 value)
   (step-23 value)
   (when value
-    (let ((customer (normalize value)))
-      (if customer
-          (let ((address (trim customer)))
-            (when address
-              (render address)))
-          nil))))
+    (dolist (order value)
+      (let ((items (getf order :items)))
+        (if items
+            (when value
+              (dolist (item items)
+                (render item)))
+            nil)))))

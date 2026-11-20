@@ -6,6 +6,7 @@
                (:file "src/analyzer-model")
                (:file "src/analyzer-parse")
                (:file "src/analyzer-rules")
+               (:file "src/analyzer-nesting")
                (:file "src/analyzer")))
 
 (asdf:defsystem "clint"

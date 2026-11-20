@@ -1061,8 +1061,8 @@
     (is (= 1 (length diagnostics)))
     (is (not (null diagnostic)))
     (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
-    (is (= 7 (clint/analyzer:source-span-start-line span)))
-    (is (= 15 (clint/analyzer:source-span-start-column span)))
+    (is (= 8 (clint/analyzer:source-span-start-line span)))
+    (is (= 17 (clint/analyzer:source-span-start-column span)))
     (is (equal '(:depth 6)
                (clint/analyzer:analysis-diagnostic-measured diagnostic)))
     (is (equal '(:warning 5 :error 7)
@@ -1079,12 +1079,58 @@
     (is (= 1 (length diagnostics)))
     (is (not (null diagnostic)))
     (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
-    (is (= 6 (clint/analyzer:source-span-start-line span)))
-    (is (= 13 (clint/analyzer:source-span-start-column span)))
+    (is (= 7 (clint/analyzer:source-span-start-line span)))
+    (is (= 15 (clint/analyzer:source-span-start-column span)))
     (is (equal '(:depth 5)
                (clint/analyzer:analysis-diagnostic-measured diagnostic)))
     (is (equal '(:warning 4 :error 6)
                (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
+
+(defun strict-nesting-diagnostics (relative-path)
+  (diagnostics-for-rule
+   "nesting-depth"
+   (clint/analyzer:analysis-result-diagnostics
+    (clint/analyzer:analyze-file (fixture-path relative-path)
+                                 :nesting-depth-warning-threshold 4
+                                 :nesting-depth-error-threshold 6))))
+
+(test analyzer-entrypoint-discounts-wrapper-and-binding-forms
+  ;; Eleven wrapper and binding forms deep, but only two levels of logic.
+  (is (null (strict-nesting-diagnostics "clean/wrapper-forms.lisp"))))
+
+(test analyzer-entrypoint-does-not-count-markup-as-nesting
+  (is (null (strict-nesting-diagnostics "clean/markup-nesting.lisp"))))
+
+(test analyzer-entrypoint-counts-logic-inside-markup
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/markup-logic-nesting.lisp")))
+         (diagnostics (diagnostics-for-rule
+                       "nesting-depth"
+                       (clint/analyzer:analysis-result-diagnostics result))))
+    (is (not (null diagnostics)))
+    (is (equal "markup-logic-page"
+               (clint/analyzer:analysis-diagnostic-definition-name
+                (first diagnostics))))))
+
+(defun nesting-diagnostics-for-string (source warning-threshold error-threshold)
+  (let ((index (clint/analyzer::build-source-index source)))
+    (clint/analyzer::nesting-depth-diagnostics-for-forms
+     "inline"
+     index
+     (clint/analyzer::parse-top-level-forms "inline" index source)
+     warning-threshold
+     error-threshold)))
+
+(test analyzer-entrypoint-walks-every-binding-and-local-function
+  ;; The local function body sits one level down, so g's body reaches depth 5.
+  ;; Before the nesting rework the first binding of LABELS/LET was skipped.
+  (let ((diagnostics (nesting-diagnostics-for-string
+                      "(defun f () (labels ((g () (a (b (c (d 1)))))) (g)))"
+                      4 6)))
+    (is (= 1 (length diagnostics)))
+    (is (equal '(:depth 5)
+               (clint/analyzer:analysis-diagnostic-measured
+                (first diagnostics))))))
 
 (test analyzer-entrypoint-escalates-nesting-depth-to-error
   (let* ((result (clint/analyzer:analyze-file

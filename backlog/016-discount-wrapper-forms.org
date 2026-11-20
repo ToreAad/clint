@@ -1,6 +1,6 @@
 #+TITLE: 016 Discount wrapper and binding forms in nesting depth
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Improve clint signal density and repo adoption workflows
 :DEPENDS:
 :ERGO_ID: HMGX3E
@@ -30,3 +30,19 @@ Make nesting depth reflect logical complexity rather than the boilerplate that i
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Results
+- Decision: discount wrappers rather than raise the threshold. Nesting depth now counts conditionals, loops, lambdas, local function bodies and calls. Binding and wrapper forms (=let=, =handler-case=, =unwind-protect=, =with-*=, =progn=, ...) add no level, and non-form positions (binding pairs, lambda lists, clause keys, =loop= patterns) are no longer counted as calls. Default thresholds are unchanged. The rule is in docs/analyzer-contract.md, "Nesting Depth".
+- The old walker also skipped the first binding of every =let= and the first local function of every =labels= (it dropped the first element of any list), so some real depth was invisible. clint's own =glob-match-p= is now flagged (warnings and errors), for depth that was always there.
+- Nesting-depth findings under the default profile, before (old metric) / old metric with warning threshold raised to 6 / after (new metric), counted per crossing before the duplicate collapsing of 013:
+  | Source                                    | old | old, warn>6 | new |
+  |-------------------------------------------+-----+-------------+-----|
+  | clint src                                 |  44 |          11 |  29 |
+  | spectacl src                              | 152 |          33 |  21 |
+  | green-stuff src (HEAD)                    | 135 |          37 |  22 |
+  | green-stuff tests (HEAD)                  | 296 |         181 |  34 |
+  | green-stuff src+nix before 9cd8f62 (evidence) | 77 (9 errors) |  | 14 (0 errors) |
+  Raising the threshold kept every test-file error (45 in green-stuff tests) because those come from wrappers (=test > with-test-env > let > is > ...=), and it hid depth-6 logic too. Discounting wrappers removed the wrapper noise and kept the logic.
+- The green-stuff definitions that had errors: =find-route=, =generate-code= and =recent-events= are still flagged (warnings: =maphash > lambda > when > and > (> (length ...))= is six levels of logic). =redeem-invite= (=with-db > let > cond > with-transaction > let > db-insert=) and =render-tab= (=handler-case= clause around Spinneret markup) are no longer flagged: their depth was wrappers and markup, and the item's evidence says their extraction was mostly cosmetic. =parse-options= (launcher) is no longer flagged either; its refactor was the neutral one.
+- Fixtures: =tests/fixtures/clean/wrapper-forms.lisp= (eleven wrappers deep, two levels of logic: clean under =strict=), plus the reworked =findings/nesting-depth.lisp=. Tests: =analyzer-entrypoint-discounts-wrapper-and-binding-forms=, =analyzer-entrypoint-walks-every-binding-and-local-function=.
+  Path =src/analyzer-nesting.lisp=, recorded 2026-11-20.

@@ -25,6 +25,8 @@ Built-in profiles:
 
 The shipped product default is the `default` profile.
 
+`nesting-depth` counts levels of logic: conditionals, loops, lambdas and calls. Forms that only bind or wrap a body (`let`, `handler-case`, `unwind-protect`, `with-*` macros, ...) and keyword-headed markup forms (`(:div ...)` in Spinneret or CL-WHO) add no level, and binding pairs, lambda lists and clause keys are never counted as calls. The exact rules are in `docs/analyzer-contract.md`, "Nesting Depth".
+
 Parse, reader, and analyzer-runtime failures are reported as `parse-error`, `reader-error`, or `analyzer-runtime-error` diagnostics for the affected file. Parse- and reader-stage failures stop analysis for that file immediately, while multi-file runs continue for later input files when repository reality allows it.
 
 ## Prerequisites
