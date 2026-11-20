@@ -27,6 +27,15 @@ The shipped product default is the `default` profile.
 
 `nesting-depth` counts levels of logic: conditionals, loops, lambdas and calls. Forms that only bind or wrap a body (`let`, `handler-case`, `unwind-protect`, `with-*` macros, ...) and keyword-headed markup forms (`(:div ...)` in Spinneret or CL-WHO) add no level, and binding pairs, lambda lists and clause keys are never counted as calls. The exact rules are in `docs/analyzer-contract.md`, "Nesting Depth".
 
+Each top-level definition gets at most one `nesting-depth` warning and one error, at the first form that crosses the threshold. The text output adds a `detail:` line with the other crossing lines and the deepest path, and a `suggestion:` line with a concrete refactoring:
+
+```text
+src/routes.lisp:35:37: warning [nesting-depth] form is nested too deeply; consider extracting a helper or introducing intermediate bindings
+  detail: 5 forms in this definition cross the threshold, at lines 35, 36, 37, 38, 39. Deepest path (7 levels): if > maphash > lambda > when > and > > > length.
+  suggestion: give the inner LAMBDA or local function a name: make it a top-level function and pass it by name
+  hint: measured depth=6 deepest=7 locations=5; threshold warning=5 error=7
+```
+
 Parse, reader, and analyzer-runtime failures are reported as `parse-error`, `reader-error`, or `analyzer-runtime-error` diagnostics for the affected file. Parse- and reader-stage failures stop analysis for that file immediately, while multi-file runs continue for later input files when repository reality allows it.
 
 ## Prerequisites

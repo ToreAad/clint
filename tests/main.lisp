@@ -421,7 +421,7 @@
                inline-pos
                nesting-pos
                (< dense-pos inline-pos nesting-pos)))
-      (is (search "hint: measured depth=5; threshold warning=4 error=6"
+      (is (search "hint: measured depth=5 deepest=5 locations=1; threshold warning=4 error=6"
                   stdout)))))
 
 (test main-emits-empty-json-array-for-clean-input
@@ -1063,7 +1063,7 @@
     (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
     (is (= 8 (clint/analyzer:source-span-start-line span)))
     (is (= 17 (clint/analyzer:source-span-start-column span)))
-    (is (equal '(:depth 6)
+    (is (equal '(:depth 6 :deepest 6 :locations 1)
                (clint/analyzer:analysis-diagnostic-measured diagnostic)))
     (is (equal '(:warning 5 :error 7)
                (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
@@ -1081,7 +1081,7 @@
     (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
     (is (= 7 (clint/analyzer:source-span-start-line span)))
     (is (= 15 (clint/analyzer:source-span-start-column span)))
-    (is (equal '(:depth 5)
+    (is (equal '(:depth 5 :deepest 6 :locations 1)
                (clint/analyzer:analysis-diagnostic-measured diagnostic)))
     (is (equal '(:warning 4 :error 6)
                (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
@@ -1128,9 +1128,40 @@
                       "(defun f () (labels ((g () (a (b (c (d 1)))))) (g)))"
                       4 6)))
     (is (= 1 (length diagnostics)))
-    (is (equal '(:depth 5)
+    (is (equal '(:depth 5 :deepest 5 :locations 1)
                (clint/analyzer:analysis-diagnostic-measured
                 (first diagnostics))))))
+
+(test analyzer-entrypoint-collapses-nesting-findings-per-definition
+  ;; Four sibling branches each cross the warning threshold, and one of them
+  ;; goes on to cross the error threshold: one warning and one error remain.
+  (let* ((diagnostics (diagnostics-for-rule
+                       "nesting-depth"
+                       (clint/analyzer:analysis-result-diagnostics
+                        (clint/analyzer:analyze-file
+                         (fixture-path "findings/nesting-collapse.lisp")))))
+         (warning (find :warning diagnostics
+                        :key #'clint/analyzer:analysis-diagnostic-severity))
+         (error-diagnostic (find :error diagnostics
+                                 :key #'clint/analyzer:analysis-diagnostic-severity)))
+    (is (= 2 (length diagnostics)))
+    (is (equal '(:depth 6 :deepest 8 :locations 4)
+               (clint/analyzer:analysis-diagnostic-measured warning)))
+    (is (search "4 forms in this definition cross the threshold, at lines 6, 7, 8, 9."
+                (clint/analyzer:analysis-diagnostic-explanation warning)))
+    (is (search "Deepest path (8 levels): when > dolist > case > when > if > render > format > string-upcase."
+                (clint/analyzer:analysis-diagnostic-explanation warning)))
+    (is (equal '(:depth 8 :deepest 8 :locations 1)
+               (clint/analyzer:analysis-diagnostic-measured error-diagnostic)))
+    (is (search "flatten the nested conditionals"
+                (clint/analyzer:analysis-diagnostic-suggestion warning)))))
+
+(test analyzer-entrypoint-suggests-naming-an-inner-lambda
+  (let ((diagnostic (first (nesting-diagnostics-for-string
+                            "(defun f (xs) (when xs (mapcar (lambda (x) (a (b (c x)))) xs)))"
+                            4 6))))
+    (is (search "give the inner LAMBDA"
+                (clint/analyzer:analysis-diagnostic-suggestion diagnostic)))))
 
 (test analyzer-entrypoint-escalates-nesting-depth-to-error
   (let* ((result (clint/analyzer:analyze-file

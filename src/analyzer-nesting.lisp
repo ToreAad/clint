@@ -194,52 +194,159 @@ walk the forms inside it without counting the spec itself."
           (t
            (special-form-children name elements)))))
 
-;;; The walk
+;;; The walk. Each top-level form is walked once, noting every form where
+;;; the depth crosses into warning or error territory and the deepest path.
+;;; One diagnostic is reported per top-level form and severity, at the first
+;;; crossing; the others are listed in its explanation (backlog 013).
 
-(defun maybe-nesting-depth-diagnostic (path source-index cst node-depth
-                                       current-depth
-                                       warning-threshold error-threshold
-                                       definition-context)
-  (let ((parent-severity (severity-for-thresholds current-depth
-                                                  warning-threshold
-                                                  error-threshold))
-        (node-severity (severity-for-thresholds node-depth
-                                                warning-threshold
-                                                error-threshold)))
+(defstruct nesting-crossing
+  cst
+  severity
+  depth)
+
+(defstruct nesting-walk
+  warning-threshold
+  error-threshold
+  (crossings '())
+  (max-depth 0)
+  (deepest-path '()))
+
+(defun note-nesting-node (walk cst parent-depth node-depth node-path)
+  (let ((parent-severity (severity-for-thresholds
+                          parent-depth
+                          (nesting-walk-warning-threshold walk)
+                          (nesting-walk-error-threshold walk)))
+        (node-severity (severity-for-thresholds
+                        node-depth
+                        (nesting-walk-warning-threshold walk)
+                        (nesting-walk-error-threshold walk))))
+    (when (> node-depth (nesting-walk-max-depth walk))
+      (setf (nesting-walk-max-depth walk) node-depth
+            (nesting-walk-deepest-path walk) (reverse node-path)))
     (when (and node-severity
                (not (eq node-severity parent-severity)))
-      (make-nesting-depth-diagnostic path
-                                     (cst-span source-index cst)
-                                     node-depth
-                                     warning-threshold
-                                     error-threshold
-                                     node-severity
-                                     :definition-context
-                                     definition-context))))
+      (push (make-nesting-crossing :cst cst
+                                   :severity node-severity
+                                   :depth node-depth)
+            (nesting-walk-crossings walk)))))
 
-(defun analyze-nesting-node (path source-index cst current-depth
-                             warning-threshold error-threshold
-                             definition-context)
-  (let* ((node-depth (+ current-depth (nesting-weight cst)))
-         (diagnostic (maybe-nesting-depth-diagnostic path source-index cst
-                                                     node-depth current-depth
-                                                     warning-threshold
-                                                     error-threshold
-                                                     definition-context)))
-    (nconc (and diagnostic (list diagnostic))
-           (loop for (child . extra) in (nesting-children cst)
-                 append (analyze-nesting-node path source-index child
-                                              (+ node-depth extra)
-                                              warning-threshold
-                                              error-threshold
-                                              definition-context)))))
+(defun nesting-path-label (cst extra)
+  (cond ((plusp extra) "local function")
+        ((= 1 (nesting-weight cst)) (string-downcase (cst-head-name cst)))))
+
+(defun walk-nesting (walk cst parent-depth node-path)
+  (let* ((node-depth (+ parent-depth (nesting-weight cst)))
+         (label (nesting-path-label cst 0))
+         (path (if label (cons label node-path) node-path)))
+    (note-nesting-node walk cst parent-depth node-depth path)
+    (loop for (child . extra) in (nesting-children cst)
+          do (walk-nesting walk child (+ node-depth extra)
+                           (if (plusp extra)
+                               (cons (nesting-path-label child extra) path)
+                               path)))))
+
+;;; Guidance
+
+(defparameter +conditional-names+
+  '("if" "when" "unless" "cond" "case" "ecase" "ccase" "typecase"
+    "etypecase" "ctypecase" "when-let" "when-let*" "if-let" "if-let*"))
+
+(defparameter +iteration-names+
+  '("loop" "dolist" "dotimes" "do" "do*" "mapcar" "mapc" "mapcan" "maphash"
+    "map" "reduce" "remove-if" "remove-if-not" "find-if" "some" "every"))
+
+(defun count-path-members (path names)
+  (count-if (lambda (label) (member label names :test #'string=)) path))
+
+(defun iteration-before-end-p (path)
+  (let ((position (position-if (lambda (label)
+                                 (member label +iteration-names+
+                                         :test #'string=))
+                               path)))
+    (and position
+         (>= (- (length path) position) 3))))
+
+(defun inner-lambda-p (path)
+  "True when a LAMBDA or local function sits below other logic in PATH."
+  (let ((position (or (position "lambda" path :test #'string=)
+                      (position "local function" path :test #'string=))))
+    (and position (plusp position))))
+
+(defun nesting-suggestion (path)
+  "A concrete refactoring hint for the deepest PATH through a definition."
+  (cond ((inner-lambda-p path)
+         "give the inner LAMBDA or local function a name: make it a top-level function and pass it by name")
+        ((>= (count-path-members path +conditional-names+) 3)
+         "flatten the nested conditionals: combine tests with AND or a single COND, or move the inner branch into a helper that returns early")
+        ((iteration-before-end-p path)
+         "extract the loop body into a helper that handles one element")
+        (t
+         "extract the innermost logic into a named helper, or bind intermediate results with LET instead of nesting calls")))
+
+(defun format-nesting-path (path)
+  (format nil "~{~A~^ > ~}" path))
+
+(defun crossing-line (crossing source-index)
+  (let ((span (cst-span source-index (nesting-crossing-cst crossing))))
+    (and span (source-span-start-line span))))
+
+(defun nesting-explanation (crossings walk source-index)
+  (let ((lines (remove-duplicates
+                (remove nil (mapcar (lambda (crossing)
+                                      (crossing-line crossing source-index))
+                                    crossings))
+                :from-end t))
+        (deepest (format nil "Deepest path (~D levels): ~A."
+                         (nesting-walk-max-depth walk)
+                         (format-nesting-path
+                          (nesting-walk-deepest-path walk)))))
+    (if (rest crossings)
+        (format nil "~D forms in this definition cross the threshold, at lines ~{~D~^, ~}. ~A"
+                (length crossings) lines deepest)
+        deepest)))
+
+(defun collapsed-nesting-diagnostic (path source-index walk crossings
+                                     definition-context)
+  (let* ((first-crossing (first crossings))
+         (diagnostic (make-nesting-depth-diagnostic
+                      path
+                      (cst-span source-index (nesting-crossing-cst first-crossing))
+                      (nesting-crossing-depth first-crossing)
+                      (nesting-walk-warning-threshold walk)
+                      (nesting-walk-error-threshold walk)
+                      (nesting-crossing-severity first-crossing)
+                      :definition-context definition-context)))
+    (setf (analysis-diagnostic-measured diagnostic)
+          (list :depth (nesting-crossing-depth first-crossing)
+                :deepest (nesting-walk-max-depth walk)
+                :locations (length crossings))
+          (analysis-diagnostic-explanation diagnostic)
+          (nesting-explanation crossings walk source-index)
+          (analysis-diagnostic-suggestion diagnostic)
+          (nesting-suggestion (nesting-walk-deepest-path walk)))
+    diagnostic))
+
+(defun nesting-diagnostics-for-cst (path source-index cst
+                                    warning-threshold error-threshold)
+  (let ((walk (make-nesting-walk :warning-threshold warning-threshold
+                                 :error-threshold error-threshold))
+        (definition-context (definition-context-for-cst source-index cst)))
+    (walk-nesting walk cst 0 '())
+    (let ((crossings (reverse (nesting-walk-crossings walk))))
+      (loop for severity in '(:warning :error)
+            for matching = (remove severity crossings
+                                   :test-not #'eq
+                                   :key #'nesting-crossing-severity)
+            when matching
+              collect (collapsed-nesting-diagnostic path source-index walk
+                                                    matching
+                                                    definition-context)))))
 
 (defun nesting-depth-diagnostics-for-forms (path source-index forms
                                             warning-threshold error-threshold)
   (loop for form in forms
         for cst = (parsed-form-cst form)
         when (cst-list-p cst)
-          append (analyze-nesting-node path source-index cst 0
-                                       warning-threshold error-threshold
-                                       (definition-context-for-cst
-                                        source-index cst))))
+          append (nesting-diagnostics-for-cst path source-index cst
+                                              warning-threshold
+                                              error-threshold)))

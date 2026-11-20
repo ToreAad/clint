@@ -91,7 +91,7 @@ Improve =clint= based on the concrete usability feedback captured in =clint-feed
 | #   | Item                                                                                         | Status |
 |-----+----------------------------------------------------------------------------------------------+--------|
 | 012 | [[file:012-definition-focused-summaries.org][Add definition-focused summary views]]          | TODO   |
-| 013 | [[file:013-nesting-depth-noise.org][Reduce nesting-depth noise and strengthen guidance]]     | TODO   |
+| 013 | [[file:013-nesting-depth-noise.org][Reduce nesting-depth noise and strengthen guidance]]     | DONE   |
 | 014 | [[file:014-path-scoped-config.org][Support path-scoped configuration overrides]]             | TODO   |
 | 015 | [[file:015-baseline-and-regressions.org][Add baseline and regression workflows]]             | TODO   |
 | 016 | [[file:016-discount-wrapper-forms.org][Discount wrapper and binding forms in nesting depth]] | DONE   |

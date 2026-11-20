@@ -102,11 +102,14 @@
                                                stream)))))))
 
 (defun write-diagnostic-detail (stream diagnostic &key (indent "  "))
-  (let ((explanation (clint/analyzer:analysis-diagnostic-explanation diagnostic)))
+  (let ((explanation (clint/analyzer:analysis-diagnostic-explanation diagnostic))
+        (suggestion (clint/analyzer:analysis-diagnostic-suggestion diagnostic)))
     (when explanation
       (format stream "~Adetail: ~A~%"
               indent
-              (collapse-whitespace explanation)))))
+              (collapse-whitespace explanation)))
+    (when suggestion
+      (format stream "~Asuggestion: ~A~%" indent suggestion))))
 
 (defun diagnostic-start-line (diagnostic)
   (let ((span (clint/analyzer:analysis-diagnostic-span diagnostic)))
