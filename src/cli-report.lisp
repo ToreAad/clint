@@ -502,25 +502,21 @@ show, TOP limits each list to its first N buckets."
                   (cons "rules" (make-json-array
                                  :items (definition-bucket-rules bucket))))))
 
+(defun definition-bucket-array (buckets)
+  (make-json-array :items (mapcar #'definition-bucket-json-object buckets)))
+
 (defun summary-section-json-entries (summary view top)
-  (append
-   (when (summary-view-shown-p view "rule")
-     (list (cons "by_rule"
-                 (summary-bucket-array
-                  (limit-buckets (diagnostic-summary-by-rule summary) top)
-                  "rule_id"))))
-   (when (summary-view-shown-p view "file")
-     (list (cons "by_file"
-                 (summary-bucket-array
-                  (limit-buckets (diagnostic-summary-by-file summary) top)
-                  "path"))))
-   (when (summary-view-shown-p view "definition")
-     (list (cons "by_definition"
-                 (make-json-array
-                  :items (mapcar #'definition-bucket-json-object
-                                 (limit-buckets
-                                  (diagnostic-summary-by-definition summary)
-                                  top))))))))
+  "The by_* entries VIEW asks for, each limited to TOP buckets."
+  (loop for (section key buckets encode)
+          in (list (list "rule" "by_rule" (diagnostic-summary-by-rule summary)
+                         (lambda (list) (summary-bucket-array list "rule_id")))
+                   (list "file" "by_file" (diagnostic-summary-by-file summary)
+                         (lambda (list) (summary-bucket-array list "path")))
+                   (list "definition" "by_definition"
+                         (diagnostic-summary-by-definition summary)
+                         #'definition-bucket-array))
+        when (summary-view-shown-p view section)
+          collect (cons key (funcall encode (limit-buckets buckets top)))))
 
 (defun diagnostic-summary-json-object (summary &key (view "all") top)
   (make-json-object

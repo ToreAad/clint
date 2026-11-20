@@ -266,6 +266,20 @@
      (setf (cli-arguments-explicit-config-path result)
            (require-cli-option-argument arguments value-index option))
      value-index)
+    ((string= option "--include")
+     (push (require-cli-option-argument arguments value-index option)
+           (cli-arguments-include-globs result))
+     value-index)
+    ((string= option "--exclude")
+     (push (require-cli-option-argument arguments value-index option)
+           (cli-arguments-exclude-globs result))
+     value-index)
+    (t
+     nil)))
+
+(defun parse-cli-run-option (result arguments value-index option)
+  "Options that shape the run's output: summary views and baselines."
+  (cond
     ((string= option "--summary-by")
      (setf (cli-arguments-summary-view result)
            (ensure-member-value
@@ -288,14 +302,6 @@
             (require-cli-option-argument arguments value-index option)
             option))
      value-index)
-    ((string= option "--include")
-     (push (require-cli-option-argument arguments value-index option)
-           (cli-arguments-include-globs result))
-     value-index)
-    ((string= option "--exclude")
-     (push (require-cli-option-argument arguments value-index option)
-           (cli-arguments-exclude-globs result))
-     value-index)
     (t
      nil)))
 
@@ -313,6 +319,7 @@
 (defun parse-cli-scalar-option (result arguments index option)
   (let ((value-index (1+ index)))
     (or (parse-cli-valued-scalar-option result arguments value-index option)
+        (parse-cli-run-option result arguments value-index option)
         (parse-cli-flag-option result index option))))
 
 (defun parse-cli-toggle-option (result arguments index option)
@@ -800,41 +807,58 @@ before CLI flags."
       (usage-error "input path not found: ~A" raw-path))
     resolved-path))
 
+(defstruct (glob-matcher (:constructor make-glob-matcher (pattern path)))
+  pattern
+  path
+  (memo (make-hash-table :test #'equal)))
+
+(defun glob-char (matcher index)
+  (let ((pattern (glob-matcher-pattern matcher)))
+    (and (< index (length pattern)) (char pattern index))))
+
+(defun path-char (matcher index)
+  (let ((path (glob-matcher-path matcher)))
+    (and (< index (length path)) (char path index))))
+
+(defun path-segment-char-p (matcher index)
+  "True if the path has a character at INDEX that is not a separator."
+  (let ((character (path-char matcher index)))
+    (and character (char/= character #\/))))
+
+(defun match-glob-step (matcher pattern-index path-index)
+  (let ((pattern-char (glob-char matcher pattern-index)))
+    (cond ((null pattern-char)
+           (null (path-char matcher path-index)))
+          ((and (char= pattern-char #\*)
+                (eql (glob-char matcher (1+ pattern-index)) #\*))
+           ;; ** matches across separators.
+           (or (match-glob-at matcher (+ pattern-index 2) path-index)
+               (and (path-char matcher path-index)
+                    (match-glob-at matcher pattern-index (1+ path-index)))))
+          ((char= pattern-char #\*)
+           (or (match-glob-at matcher (1+ pattern-index) path-index)
+               (and (path-segment-char-p matcher path-index)
+                    (match-glob-at matcher pattern-index (1+ path-index)))))
+          ((char= pattern-char #\?)
+           (and (path-segment-char-p matcher path-index)
+                (match-glob-at matcher (1+ pattern-index) (1+ path-index))))
+          (t
+           (and (eql pattern-char (path-char matcher path-index))
+                (match-glob-at matcher (1+ pattern-index) (1+ path-index)))))))
+
+(defun match-glob-at (matcher pattern-index path-index)
+  (let ((key (cons pattern-index path-index))
+        (memo (glob-matcher-memo matcher)))
+    (multiple-value-bind (result presentp) (gethash key memo)
+      (if presentp
+          result
+          (setf (gethash key memo)
+                (match-glob-step matcher pattern-index path-index))))))
+
 (defun glob-match-p (pattern path)
-  (let* ((normalized-pattern (normalized-path-string pattern))
-         (normalized-path (normalized-path-string path))
-         (memo (make-hash-table :test #'equal)))
-    (labels ((match-at (pattern-index path-index)
-               (or (gethash (cons pattern-index path-index) memo)
-                   (setf (gethash (cons pattern-index path-index) memo)
-                         (cond
-                           ((= pattern-index (length normalized-pattern))
-                            (= path-index (length normalized-path)))
-                           ((and (< (1+ pattern-index) (length normalized-pattern))
-                                 (char= (char normalized-pattern pattern-index) #\*)
-                                 (char= (char normalized-pattern (1+ pattern-index))
-                                        #\*))
-                            (or (match-at (+ pattern-index 2) path-index)
-                                (and (< path-index (length normalized-path))
-                                     (match-at pattern-index (1+ path-index)))))
-                           ((char= (char normalized-pattern pattern-index) #\*)
-                            (or (match-at (1+ pattern-index) path-index)
-                                (and (< path-index (length normalized-path))
-                                     (not (char= (char normalized-path path-index)
-                                                 #\/))
-                                     (match-at pattern-index (1+ path-index)))))
-                           ((char= (char normalized-pattern pattern-index) #\?)
-                            (and (< path-index (length normalized-path))
-                                 (not (char= (char normalized-path path-index)
-                                             #\/))
-                                 (match-at (1+ pattern-index) (1+ path-index))))
-                           ((and (< path-index (length normalized-path))
-                                 (char= (char normalized-pattern pattern-index)
-                                        (char normalized-path path-index)))
-                            (match-at (1+ pattern-index) (1+ path-index)))
-                           (t
-                            nil))))))
-      (match-at 0 0))))
+  (match-glob-at (make-glob-matcher (normalized-path-string pattern)
+                                    (normalized-path-string path))
+                 0 0))
 
 (defun relative-selection-path (path base-directory)
   (normalized-path-string
