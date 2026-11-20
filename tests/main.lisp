@@ -129,7 +129,7 @@
     (is (search "SELECT REPO FILES SAFELY" stdout))
     (is (search "2. USE JSON FOR TOOLS" stdout))
     (is (search "Profiles: advisory, default, strict" stdout))
-    (is (search "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain"
+    (is (search "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain, duplicate-definition"
                 stdout))
     (is (not (search "task run --" stdout)))
     (is (string= "" stderr))))
@@ -852,7 +852,87 @@
     (assert-invalid-config "config/invalid/malformed.json" "malformed JSON")
     (assert-invalid-config "config/invalid/unknown-key.json" "unknown key")
     (assert-invalid-config "config/invalid/bad-value.json" "must be a non-negative integer")
-    (assert-invalid-config "config/invalid/bad-profile.json" "invalid explicit config.profile")))
+    (assert-invalid-config "config/invalid/bad-profile.json" "invalid explicit config.profile")
+    (assert-invalid-config "config/invalid/bad-definer.json"
+                           "rules.duplicate-definition.definers.define-route.key[0] must be a positive argument number")))
+
+(defun duplicate-items (output)
+  (remove "duplicate-definition" (json-output-items output)
+          :test-not #'equal
+          :key (lambda (item) (json-object-field item "rule_id"))))
+
+(defun duplicate-messages (output)
+  (mapcar (lambda (item) (json-object-field item "message"))
+          (duplicate-items output)))
+
+(test main-reports-duplicate-definitions-across-files
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format" "json" (fixture-path "duplicates/across")))
+    (let ((items (duplicate-items stdout)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 3 (length items)))
+      (is (every (lambda (item)
+                   (and (equal "error" (json-object-field item "severity"))
+                        (search "reports.lisp" (json-object-field item "path"))
+                        (= 2 (length (clint::json-array-items
+                                      (json-object-field item "locations"))))))
+                 items))
+      (is (equal '("function shop::order-total" "variable shop::*tax-rate*"
+                   "function shop::print-order")
+                 (mapcar (lambda (message) (subseq message 0 (search " is defined" message)))
+                         (duplicate-messages stdout))))
+      (is (search "is defined 2 times: " (first (duplicate-messages stdout))))
+      (is (equal (fixture-namestring "duplicates/across/orders.lisp")
+                 (json-object-field
+                  (first (clint::json-array-items
+                          (json-object-field (first items) "locations")))
+                  "path"))))))
+
+(test main-reports-duplicate-definitions-within-one-file
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json" (fixture-path "duplicates/within.lisp")))
+    (is (= 1 exit-code))
+    ;; defstruct and defclass POINT clash, and HELPER is defined in an
+    ;; EVAL-WHEN and in a PROGN; the two DEFMETHODs and the #+ alternative
+    ;; are not duplicates.
+    (is (equal '("type within-demo::point" "function within-demo::helper")
+               (mapcar (lambda (message) (subseq message 0 (search " is defined" message)))
+                       (duplicate-messages stdout))))))
+
+(test main-reports-duplicates-of-configured-definers
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json"
+             "--config" (fixture-path "duplicates/custom/clint.json")
+             (fixture-path "duplicates/custom/routes.lisp")))
+    (is (= 1 exit-code))
+    (is (equal '("route get \"/login\"" "tab web::kanban")
+               (mapcar (lambda (message) (subseq message 0 (search " is defined" message)))
+                       (duplicate-messages stdout)))))
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json" (fixture-path "duplicates/custom/routes.lisp")))
+    (is (= 0 exit-code))
+    (is (null (duplicate-items stdout)))))
+
+(test main-can-disable-duplicate-definition
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json" "--fail-on" "error"
+             "--disable" "duplicate-definition"
+             (fixture-path "duplicates/within.lisp")))
+    (is (= 0 exit-code))
+    (is (null (duplicate-items stdout)))))
+
+(test main-finds-no-duplicate-definitions-in-clint-source
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json" "--fail-on" "none" (repo-path "src/")))
+    (is (= 0 exit-code))
+    (is (null (duplicate-items stdout)))))
 
 (test main-rejects-missing-explicit-config
   (multiple-value-bind (exit-code stdout stderr)

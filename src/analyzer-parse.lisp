@@ -16,7 +16,11 @@
   ;; required for the current rule set.
   (if (find-package package-indicator)
       (call-next-method)
-      (make-symbol symbol-name)))
+      (let ((placeholder (make-symbol symbol-name)))
+        ;; Remember the qualifier so duplicate-definition can tell
+        ;; foo:bar from baz:bar.
+        (setf (get placeholder 'package-indicator) package-indicator)
+        placeholder)))
 
 (defun make-parser-client ()
   (make-instance 'analyzer-cst-client))

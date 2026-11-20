@@ -28,7 +28,7 @@
   (format stream "  --max-inline-call-depth N   Set inline-call-chain threshold.~%~%")
   (format stream "Positional paths may be files or directories. Directories recurse into *.lisp and *.asd files.~%")
   (format stream "Broad selection skips .git, .qlot, .ergo, .serena, vendor, and node_modules by default.~%")
-  (format stream "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain~%")
+  (format stream "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain, duplicate-definition~%")
   (format stream "Config precedence: defaults < user config < project config < --config < CLI flags~%")
   (finish-output stream))
 
@@ -59,7 +59,7 @@
   (format stream "  $ clint.exe --max-function-lines 25 path\\to\\file.lisp~%")
   (format stream "  $ clint.exe --disable dense-branch path\\to\\file.lisp~%~%")
   (format stream "Profiles: advisory, default, strict~%")
-  (format stream "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain~%~%")
+  (format stream "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain, duplicate-definition~%~%")
   (format stream "6. USE CONFIG FILES~%~%")
   (format stream "  $ clint.exe --config .clint.json path\\to\\file.lisp~%")
   (format stream "Precedence: defaults < user config < project config < --config < CLI flags~%~%")
@@ -96,18 +96,27 @@
    :max-branch-forms
    (cli-settings-max-branch-forms settings)
    :max-inline-call-depth
-   (cli-settings-max-inline-call-depth settings)))
+   (cli-settings-max-inline-call-depth settings)
+   :definers
+   (cli-settings-definers settings)))
 
 (defun collect-diagnostics-for-paths (paths settings)
-  (let ((diagnostics '()))
+  (let ((diagnostics '())
+        (definitions '()))
     (dolist (path paths)
-      (let* ((result (analyze-input-file path settings))
-             (filtered-diagnostics
-               (filter-enabled-diagnostics
-                (clint/analyzer:analysis-result-diagnostics result)
-                settings)))
+      (let ((result (analyze-input-file path settings)))
         (setf diagnostics
-              (nconc diagnostics filtered-diagnostics))))
+              (nconc diagnostics
+                     (filter-enabled-diagnostics
+                      (clint/analyzer:analysis-result-diagnostics result)
+                      settings))
+              definitions
+              (append definitions
+                      (clint/analyzer:analysis-result-definitions result)))))
+    (when (cli-settings-duplicate-definition-enabled settings)
+      (setf diagnostics
+            (nconc diagnostics
+                   (duplicate-definition-diagnostics definitions))))
     (clint/analyzer::sort-diagnostics diagnostics)))
 
 (defun emit-diagnostics (diagnostics settings cli-arguments)

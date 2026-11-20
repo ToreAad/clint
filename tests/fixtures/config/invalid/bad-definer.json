@@ -1,0 +1,9 @@
+{
+  "rules": {
+    "duplicate-definition": {
+      "definers": {
+        "define-route": {"namespace": "route", "key": [0]}
+      }
+    }
+  }
+}

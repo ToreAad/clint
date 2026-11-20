@@ -40,13 +40,22 @@
       (values (list (analyzer-runtime-failure-diagnostic source-path condition))
               :analyzer-runtime))))
 
-(defun build-analysis-result (source-path forms diagnostics parse-failed-p failure-type)
+(defun build-analysis-result (source-path forms diagnostics parse-failed-p failure-type
+                              &optional definitions)
   (make-analysis-result :path source-path
                         :forms forms
                         :diagnostics diagnostics
                         :parse-failed-p parse-failed-p
                         :failure-type (or failure-type
-                                          (and parse-failed-p :parse))))
+                                          (and parse-failed-p :parse))
+                        :definitions definitions))
+
+(defun file-definitions-or-failure (source-path source-index forms definers)
+  "The file's definition records, or NIL and a runtime-failure diagnostic."
+  (handler-case
+      (collect-file-definitions source-path source-index forms definers)
+    (serious-condition (condition)
+      (values nil (analyzer-runtime-failure-diagnostic source-path condition)))))
 
 (defun read-source-file-context (path)
   (let* ((resolved-path (resolve-source-path-or-lose path))
@@ -68,8 +77,11 @@
                         +default-nesting-depth-error-threshold+)
                        (max-branch-lines +default-max-branch-lines+)
                        (max-branch-forms +default-max-branch-forms+)
-                       (max-inline-call-depth +default-max-inline-call-depth+))
-  "Analyze PATH and return parser output plus stable diagnostics."
+                       (max-inline-call-depth +default-max-inline-call-depth+)
+                       (definers '()))
+  "Analyze PATH and return parser output plus stable diagnostics.
+DEFINERS are extra defining forms (DEFINER objects) for the definition
+records the duplicate-definition rule compares across files."
   (multiple-value-bind (source-path content source-index)
       (read-source-file-context path)
     (multiple-value-bind (forms diagnostics parse-failed-p failure-type)
@@ -86,8 +98,15 @@
                                     max-branch-lines
                                     max-branch-forms
                                     max-inline-call-depth)))
-      (build-analysis-result source-path
-                             forms
-                             diagnostics
-                             parse-failed-p
-                             failure-type))))
+      (multiple-value-bind (definitions definitions-failure)
+          (unless (or parse-failed-p failure-type)
+            (file-definitions-or-failure source-path source-index forms definers))
+        (when definitions-failure
+          (setf diagnostics (append diagnostics (list definitions-failure))
+                failure-type :analyzer-runtime))
+        (build-analysis-result source-path
+                               forms
+                               diagnostics
+                               parse-failed-p
+                               failure-type
+                               definitions)))))

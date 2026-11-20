@@ -494,7 +494,17 @@
            (and (clint/analyzer:analysis-diagnostic-threshold diagnostic)
                 (plist-json-object
                  (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
+    (setf entries
+          (push-diagnostic-json-entry
+           entries
+           "locations"
+           (locations-json-array
+            (clint/analyzer:analysis-diagnostic-locations diagnostic))))
     entries))
+
+(defun locations-json-array (locations)
+  (when locations
+    (make-json-array :items (mapcar #'plist-json-object locations))))
 
 (defun diagnostic-json-object (diagnostic)
   (let* ((span (clint/analyzer:analysis-diagnostic-span diagnostic))

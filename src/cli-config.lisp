@@ -25,7 +25,9 @@
   (max-branch-lines clint/analyzer::+default-max-branch-lines+)
   (max-branch-forms clint/analyzer::+default-max-branch-forms+)
   (inline-call-chain-enabled t)
-  (max-inline-call-depth clint/analyzer::+default-max-inline-call-depth+))
+  (max-inline-call-depth clint/analyzer::+default-max-inline-call-depth+)
+  (duplicate-definition-enabled t)
+  (definers '()))
 
 (defstruct cli-arguments
   help-requested-p
@@ -50,7 +52,8 @@
   '("definition-length"
     "nesting-depth"
     "dense-branch"
-    "inline-call-chain"))
+    "inline-call-chain"
+    "duplicate-definition"))
 
 (defparameter +help-flags+ '("--help" "-h"))
 (defparameter +quickstart-command+ "quickstart")
@@ -166,6 +169,8 @@
          (cli-settings-dense-branch-enabled settings))
         ((string= rule-id clint/analyzer::+inline-call-chain-rule-id+)
          (cli-settings-inline-call-chain-enabled settings))
+        ((string= rule-id "duplicate-definition")
+         (cli-settings-duplicate-definition-enabled settings))
         ((string= rule-id "parse-error")
          t)
         ((string= rule-id "reader-error")
@@ -184,6 +189,8 @@
          (setf (cli-settings-dense-branch-enabled settings) enabledp))
         ((string= rule-id clint/analyzer::+inline-call-chain-rule-id+)
          (setf (cli-settings-inline-call-chain-enabled settings) enabledp))
+        ((string= rule-id "duplicate-definition")
+         (setf (cli-settings-duplicate-definition-enabled settings) enabledp))
         (t
          (usage-error "unknown rule id: ~A" rule-id)))
   settings)
@@ -475,7 +482,8 @@
                    "error_threshold"
                    "max_lines"
                    "max_forms"
-                   "max_depth")
+                   "max_depth"
+                   "definers")
                  (format nil "rules.~A" rule-id))))
     (maybe-merge-rule-enabled-flag settings rule-id object)
     (cond
@@ -486,8 +494,19 @@
       ((string= rule-id clint/analyzer::+dense-branch-rule-id+)
        (merge-dense-branch-rule-config settings object))
       ((string= rule-id clint/analyzer::+inline-call-chain-rule-id+)
-       (merge-inline-call-chain-rule-config settings object))))
+       (merge-inline-call-chain-rule-config settings object))
+      ((string= rule-id "duplicate-definition")
+       (merge-duplicate-definition-rule-config settings object))))
   settings)
+
+(defun merge-duplicate-definition-rule-config (settings object)
+  (multiple-value-bind (definers presentp)
+      (json-object-value object "definers")
+    (when presentp
+      (setf (cli-settings-definers settings)
+            (parse-definers-config
+             definers
+             "rules.duplicate-definition.definers")))))
 
 (defun maybe-merge-config-format (settings object description)
   (multiple-value-bind (output-format presentp)

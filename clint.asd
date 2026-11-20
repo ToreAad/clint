@@ -7,6 +7,7 @@
                (:file "src/analyzer-parse")
                (:file "src/analyzer-rules")
                (:file "src/analyzer-nesting")
+               (:file "src/analyzer-definitions")
                (:file "src/analyzer")))
 
 (asdf:defsystem "clint"
@@ -17,6 +18,7 @@
   :components ((:file "src/package")
                (:file "src/cli-json")
                (:file "src/cli-config")
+               (:file "src/cli-duplicates")
                (:file "src/cli-report")
                (:file "src/cli")
                (:file "src/main")))

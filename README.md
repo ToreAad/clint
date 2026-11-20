@@ -6,12 +6,13 @@ The locked first-release analyzer contract lives in `docs/analyzer-contract.md`.
 
 ## What `clint` checks
 
-`clint` ships four rule IDs in the first release:
+`clint` ships five rule IDs:
 
 - `definition-length`
 - `nesting-depth`
 - `dense-branch`
 - `inline-call-chain`
+- `duplicate-definition`
 
 Built-in profiles:
 
@@ -37,6 +38,14 @@ src/routes.lisp:35:37: warning [nesting-depth] form is nested too deeply; consid
 ```
 
 Parse, reader, and analyzer-runtime failures are reported as `parse-error`, `reader-error`, or `analyzer-runtime-error` diagnostics for the affected file. Parse- and reader-stage failures stop analysis for that file immediately, while multi-file runs continue for later input files when repository reality allows it.
+
+### Duplicate definitions
+
+`duplicate-definition` (error) compares everything one run analyzes, across files and within a file, and reports a definition that reuses the namespace and name of another one, because only the one loaded last takes effect. It checks functions (`defun`, `defmacro`, `defgeneric`), variables (`defvar`, `defparameter`, `defconstant`, `define-symbol-macro`), types (`defclass`, `defstruct`, `define-condition`, `deftype`) and packages (`defpackage`). `defmethod` is not checked, and forms dropped by `#+`/`#-` are never read. Top-level `progn`, `eval-when` and `locally` bodies are included.
+
+Names include their package: an explicit qualifier (`shop::total`) or else the file's latest `in-package`, so `print-order` in two packages is not a duplicate. Each duplicate after the first (in path and line order) is reported at its own location; the message and the JSON `locations` array (`path`, `line`, `column`) name every definition.
+
+Projects can add their own defining macros under `rules.duplicate-definition.definers`, keyed by the macro's name (package ignored). `namespace` is any label; `key` (default `[1]`) lists what identifies a definition: a number N is the Nth argument, and `{"arg": N, "keyword": "method", "default": "get"}` is the value of `:method` in the list that is the Nth argument, or the default. With the example config above, `(define-route "/login" (:public t) ...)` and `(define-route "/login" () ...)` clash as route `get "/login"`, while a `:method :post` route with the same path does not.
 
 ## Prerequisites
 
@@ -316,6 +325,16 @@ Config files use JSON. Example:
     "inline-call-chain": {
       "enabled": true,
       "max_depth": 3
+    },
+    "duplicate-definition": {
+      "enabled": true,
+      "definers": {
+        "define-tab": { "namespace": "tab" },
+        "define-route": {
+          "namespace": "route",
+          "key": [{ "arg": 2, "keyword": "method", "default": "get" }, 1]
+        }
+      }
     }
   }
 }
