@@ -38,6 +38,8 @@
   exclude-globs
   git-tracked-p
   summary-requested-p
+  (summary-view "all")
+  summary-top
   explicit-config-path
   enable-disable-operations
   profile
@@ -57,6 +59,8 @@
     "duplicate-definition"))
 
 (defparameter +help-flags+ '("--help" "-h"))
+(defparameter +summary-views+ '("all" "definition" "file" "rule")
+  "Values of --summary-by: which bucket lists a summary shows.")
 (defparameter +quickstart-command+ "quickstart")
 (defparameter +known-output-formats+ '("text" "grouped-text" "json"))
 (defparameter +known-fail-on-levels+ '("note" "warning" "error" "none"))
@@ -217,6 +221,8 @@
        (null (cli-arguments-exclude-globs result))
        (not (cli-arguments-git-tracked-p result))
        (not (cli-arguments-summary-requested-p result))
+       (null (cli-arguments-summary-top result))
+       (string= (cli-arguments-summary-view result) "all")
        (null (cli-arguments-definition-length-warning-threshold result))
        (null (cli-arguments-nesting-depth-warning-threshold result))
        (null (cli-arguments-max-branch-lines result))
@@ -255,6 +261,20 @@
     ((string= option "--config")
      (setf (cli-arguments-explicit-config-path result)
            (require-cli-option-argument arguments value-index option))
+     value-index)
+    ((string= option "--summary-by")
+     (setf (cli-arguments-summary-view result)
+           (ensure-member-value
+            (string-downcase
+             (require-cli-option-argument arguments value-index option))
+            +summary-views+
+            "summary view"))
+     value-index)
+    ((string= option "--top")
+     (setf (cli-arguments-summary-top result)
+           (parse-non-negative-integer
+            (require-cli-option-argument arguments value-index option)
+            option))
      value-index)
     ((string= option "--include")
      (push (require-cli-option-argument arguments value-index option)
@@ -365,6 +385,10 @@
        (values index parsing-options-p)))))
 
 (defun validate-cli-arguments (result)
+  (when (and (or (cli-arguments-summary-top result)
+                 (string/= (cli-arguments-summary-view result) "all"))
+             (not (cli-arguments-summary-requested-p result)))
+    (usage-error "--summary-by and --top only apply with --summary"))
   (when (and (cli-arguments-quickstart-requested-p result)
              (cli-arguments-input-paths result))
     (usage-error "quickstart does not accept input paths"))

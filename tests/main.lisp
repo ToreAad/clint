@@ -341,6 +341,75 @@
     (is (search (fixture-namestring "findings/dense-branch.lisp")
                 stdout))))
 
+(defun summary-definition-names (stdout)
+  (mapcar (lambda (bucket) (json-object-field bucket "definition_name"))
+          (clint::json-array-items
+           (json-object-field (parse-json-output stdout) "by_definition"))))
+
+(test main-summary-ranks-definitions-worst-first
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--summary" "--format" "json" "--fail-on" "none"
+             (fixture-path "summary/ranking.lisp")))
+    (let* ((summary (parse-json-output stdout))
+           (buckets (clint::json-array-items
+                     (json-object-field summary "by_definition")))
+           (worst (first buckets)))
+      (is (= 0 exit-code))
+      (is (string= "" stderr))
+      ;; The error outranks definitions with more warnings.
+      (is (equal '("deep-error" "many-warnings" "one-warning")
+                 (summary-definition-names stdout)))
+      (is (= 3 (json-object-field summary "definition_count")))
+      (is (equal "error" (json-object-field worst "highest_severity")))
+      (is (equal '("nesting-depth")
+                 (clint::json-array-items (json-object-field worst "rules"))))
+      (is (equal 2 (json-object-field (second buckets) "count")))
+      (is (equal '("dense-branch" "inline-call-chain")
+                 (clint::json-array-items
+                  (json-object-field (second buckets) "rules")))))))
+
+(test main-summary-by-definition-with-top
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--summary" "--summary-by" "definition" "--top" "1"
+             "--fail-on" "none"
+             (fixture-path "summary/ranking.lisp")))
+    (is (= 0 exit-code))
+    (is (search "  definitions with findings: 3" stdout))
+    (is (search "By definition" stdout))
+    (is (search (format nil "~A:1 deep-error: count=2 highest_severity=error rules=nesting-depth"
+                        (fixture-namestring "summary/ranking.lisp"))
+                stdout))
+    (is (not (search "many-warnings" stdout)))
+    (is (not (search "By rule" stdout)))
+    (is (not (search "By file" stdout))))
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--summary" "--summary-by" "rule" "--format" "json"
+             "--fail-on" "none"
+             (fixture-path "summary/ranking.lisp")))
+    (let ((summary (parse-json-output stdout)))
+      (is (= 0 exit-code))
+      (is (json-object-field summary "by_rule"))
+      (is (not (nth-value 1 (clint::json-object-value summary "by_file"))))
+      (is (not (nth-value 1 (clint::json-object-value summary "by_definition")))))))
+
+(test main-rejects-summary-options-without-summary
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--top" "3" (fixture-path "summary/ranking.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "--summary-by and --top only apply with --summary" stderr)))
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--summary" "--summary-by" "author"
+             (fixture-path "summary/ranking.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "invalid summary view" stderr))))
+
 (test main-emits-zero-count-text-summary-for-clean-input
   (multiple-value-bind (exit-code stdout stderr)
       (run-main-captured
@@ -351,7 +420,7 @@
     (is (search "  diagnostics: 0" stdout))
     (is (search "  affected files: 0" stdout))
     (is (search "  errors present: no" stdout))
-    (is (= 2 (count-substring-occurrences "  (none)" stdout)))))
+    (is (= 3 (count-substring-occurrences "  (none)" stdout)))))
 
 (test main-summary-preserves-fail-on-exit-threshold
   (multiple-value-bind (exit-code stdout stderr)

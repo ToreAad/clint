@@ -1,6 +1,6 @@
 #+TITLE: 012 Add definition-focused summary views
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Improve clint signal density and repo adoption workflows
 :DEPENDS:
 :ERGO_ID: SXZDMV
@@ -31,3 +31,9 @@ If the design, acceptance criteria, or repository reality is ambiguous, stop and
 
 * Open questions
 - Exact flag names and default sort order remain open at planning time
+
+* Results
+- Summaries (text and JSON) gain a definition ranking: one bucket per top-level definition with findings (path, line, name, count, highest severity, rules), ordered worst first: highest severity, then count, then path and line. JSON adds =definition_count= and =by_definition=; text adds "definitions with findings" and a "By definition" section. Existing keys and sections are unchanged.
+- Flags (the open question): =--summary-by all|definition|file|rule= (default =all=) shows only one ranking, and =--top N= keeps the first N entries of each ranking. Both require =--summary= (usage error otherwise). Within a ranking the order is fixed rather than user-sortable; choosing the ranking was the useful control.
+- Fixture =tests/fixtures/summary/ranking.lisp= (an error-level definition outranks one with more warnings). Tests cover ranking, =rules=, =--summary-by= in text and JSON, =--top=, and the usage errors. README and =--help=/quickstart updated.
+  Path =src/cli-report.lisp=, recorded 2026-11-20.

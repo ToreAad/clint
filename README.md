@@ -131,6 +131,14 @@ clint.exe --format grouped-text path\to\file.lisp
 
 `--summary` works with `text` and `json` output. It is not supported with `--format grouped-text`.
 
+A summary also ranks top-level definitions, worst first (highest severity, then most findings, then path and line), so you can see what to refactor first. `--summary-by definition|file|rule` shows only that ranking (default `all`), and `--top N` keeps the first N entries of each ranking:
+
+```powershell
+clint.exe --summary --summary-by definition --top 10 src
+```
+
+Findings outside any top-level `defun`, `defmacro` or `defmethod` count in the file and rule rankings but not in the definition ranking.
+
 Select tracked files from the current Git worktree:
 
 ```powershell
@@ -187,6 +195,7 @@ Example text summary output:
 Summary
   diagnostics: 3
   affected files: 2
+  definitions with findings: 2
   errors present: yes
 
 By severity
@@ -198,6 +207,13 @@ By rule
   parse-error: count=1 highest_severity=error
   dense-branch: count=1 highest_severity=warning
   inline-call-chain: count=1 highest_severity=warning
+
+By file
+  ...
+
+By definition
+  /path/to/overlapping-rules.lisp:1 overlapping-demo: count=2 highest_severity=warning rules=dense-branch,inline-call-chain
+  ...
 ```
 
 `path` is the resolved absolute file path that `clint` analyzed.
@@ -210,6 +226,8 @@ Supported CLI controls:
 
 - `--format text|grouped-text|json`
 - `--summary`
+- `--summary-by all|definition|file|rule`
+- `--top N`
 - `--include GLOB`
 - `--exclude GLOB`
 - `--git-tracked`
@@ -287,8 +305,12 @@ Summary JSON objects include:
 - `affected_file_count`
 - `has_errors`
 - `by_severity`
+- `definition_count`
 - `by_rule`
 - `by_file`
+- `by_definition`: objects with `path`, `line`, `definition_name`, `count`, `highest_severity` and `rules`, worst first
+
+With `--summary-by`, only the chosen `by_*` array is present. `--top N` truncates each array; the counts above it stay totals.
 
 ## Configuration
 

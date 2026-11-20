@@ -1,0 +1,25 @@
+(defun deep-error (orders)
+  (when orders
+    (dolist (order orders)
+      (when (paid-p order)
+        (dolist (item (order-items order))
+          (when (in-stock-p item)
+            (if (fragile-p item)
+                (ship-carefully (wrap item))
+                (ship item))))))))
+
+(defun many-warnings (value ready)
+  (when ready
+    (step-1 value)
+    (step-2 value)
+    (step-3 value)
+    (step-4 value)
+    (step-5 value)
+    (step-6 value)
+    (render (finalize (normalize (trim value))))
+    (step-7 value)
+    (step-8 value)
+    (step-9 value)))
+
+(defun one-warning (value)
+  (render (finalize (normalize (trim value)))))
