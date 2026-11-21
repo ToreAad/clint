@@ -1,0 +1,38 @@
+#+TITLE: 020 Attribute findings inside a test to that test
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Improve clint signal density and repo adoption workflows
+:DEPENDS: 019
+:CREATED: [2026-11-21 Sat]
+:END:
+
+* Goal
+A finding inside a FiveAM =test= (or =def-test=, =define-test=, =deftest=)
+names that test, the way a finding inside a =defun= names the function.
+
+* Scope
+- Give test definitions a definition context (name and span), so text,
+  grouped and JSON output carry =definition_name= and =--summary-by
+  definition= ranks tests.
+- Decide whether =definition-length= should measure test definitions too:
+  the =tests= profile has definition-length thresholds (50/80), but today
+  only =defun=, =defmacro= and =defmethod= are measured.
+- Baseline keys include =definition_name= (015). Today every finding in a
+  test has the name "", so baselines covering test files would report
+  their findings as new. Decide how to handle that (document a
+  regenerate step, or match "" entries as a fallback) and record it in
+  docs/analyzer-contract.md.
+
+* Acceptance criteria
+- A nesting or inline-call-chain finding inside a FiveAM test reports the
+  test's name; =--summary-by definition= lists tests.
+- The baseline behavior for existing test-file baselines is decided,
+  documented and covered by a test.
+
+* Evidence
+- 2026-11-21, clint's =tests/main.lisp= under =default=: 37 findings, of
+  which the two in helper =defun=s are attributed and the 35 in =test=
+  forms are all "outside top-level definition".
+
+* Related
+- [[file:019-test-framework-forms.org][019]] made test definitions roots for nesting depth only.

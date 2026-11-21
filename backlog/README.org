@@ -68,7 +68,7 @@ Improve =clint= based on the concrete usability feedback captured in =clint-feed
 
 * Improve clint signal density and repo adoption workflows
 :PROPERTIES:
-:STATUS: DONE
+:STATUS: DOING
 :ERGO_ID: DYANWN
 :CREATED: [2026-04-19 Sun]
 :END:
@@ -97,4 +97,5 @@ Improve =clint= based on the concrete usability feedback captured in =clint-feed
 | 016 | [[file:016-discount-wrapper-forms.org][Discount wrapper and binding forms in nesting depth]] | DONE   |
 | 017 | [[file:017-duplicate-definition-rule.org][Add a cross-file duplicate-definition rule]]       | DONE   |
 | 018 | [[file:018-markup-nesting.org][Count markup nesting separately from logic nesting]]          | DONE   |
-| 019 | [[file:019-test-framework-forms.org][Count test-framework forms like definitions and wrappers]] | TODO   |
+| 019 | [[file:019-test-framework-forms.org][Count test-framework forms like definitions and wrappers]] | DONE   |
+| 020 | [[file:020-test-definition-names.org][Attribute findings inside a test to that test]]            | TODO   |
