@@ -1,0 +1,47 @@
+#+TITLE: 020 Attribute findings inside a test to that test
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve clint signal density and repo adoption workflows
+:DEPENDS: 019
+:CREATED: [2026-11-21 Sat]
+:END:
+
+* Goal
+A finding inside a FiveAM =test= (or =def-test=, =define-test=, =deftest=)
+names that test, the way a finding inside a =defun= names the function.
+
+* Scope
+- Give test definitions a definition context (name and span), so text,
+  grouped and JSON output carry =definition_name= and =--summary-by
+  definition= ranks tests.
+- Decide whether =definition-length= should measure test definitions too:
+  the =tests= profile has definition-length thresholds (50/80), but today
+  only =defun=, =defmacro= and =defmethod= are measured.
+- Baseline keys include =definition_name= (015). Today every finding in a
+  test has the name "", so baselines covering test files would report
+  their findings as new. Decide how to handle that (document a
+  regenerate step, or match "" entries as a fallback) and record it in
+  docs/analyzer-contract.md.
+
+* Acceptance criteria
+- A nesting or inline-call-chain finding inside a FiveAM test reports the
+  test's name; =--summary-by definition= lists tests.
+- The baseline behavior for existing test-file baselines is decided,
+  documented and covered by a test.
+
+* Evidence
+- 2026-11-21, clint's =tests/main.lisp= under =default=: 37 findings, of
+  which the two in helper =defun=s are attributed and the 35 in =test=
+  forms are all "outside top-level definition".
+
+* Related
+- [[file:019-test-framework-forms.org][019]] made test definitions roots for nesting depth only.
+
+* Results
+- Top-level test definitions (=test=, =def-test=, =define-test=, =deftest=, as recognized in 019) now have a definition context: their findings carry =definition_name= (the test's name; FiveAM's =(name :suite suite)= is named =name=), group under the test, and rank in =--summary-by definition=. Recognition moved from src/analyzer-nesting.lisp to src/analyzer-rules.lisp, next to =function-like-definition-cst-p=.
+- Decision: =definition-length= measures test definitions too, with the same thresholds as =defun=. The =tests= profile's 50/80 length thresholds were meant for this. On clint's own suite it adds two warnings under =default= (37 and 38 lines) and none under =tests=.
+- Decision: old baselines keep working, no regenerate step. Applying a baseline now matches exact identities first, then lets a still-unmatched named finding use an entry with an empty =definition_name= for the same path, rule and severity. A baseline never accounts for more findings per path, rule and severity than it records, so a new test with new findings still fails the run.
+- Measured on clint's =tests/main.lisp= at =1c3d906= (the 019 commit), default profile: before, 37 findings, 2 attributed (both in helper =defun=s). After, 39 findings (the 2 new =definition-length= warnings), all 39 attributed. A baseline written by =1c3d906= applied with this change: 37 known, the 2 =definition-length= warnings reported as new.
+- Docs: docs/analyzer-contract.md, new section "Test Definitions"; README (definition ranking, =definition_name=, baselines).
+- Tests: =analyzer-entrypoint-names-findings-inside-test-definitions= (every test shape, including FiveAM's list name, named and length-measured), the name check in =analyzer-entrypoint-counts-logic-inside-test-definitions=, and =main-baseline-accepts-unnamed-entries-for-named-findings= (an empty-name baseline covers the test's findings, and a second test's findings are still new).
+  Paths =src/analyzer-rules.lisp=, =src/cli-baseline.lisp=, recorded 2026-11-21.

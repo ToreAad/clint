@@ -1,6 +1,6 @@
 #+TITLE: 019 Count test-framework forms like definitions and wrappers
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Improve clint signal density and repo adoption workflows
 :DEPENDS: 016
 :CREATED: [2026-11-21 Sat]
@@ -33,3 +33,23 @@ framework's forms around it.
   > system-prompt-addendum > main-session= (6 levels for one negated
   search) or =test > is > wait-until > lambda > not > agent-busy-p=. The
   equivalent code in a =defun= would be two levels shallower and pass.
+
+* Related
+- [[file:016-discount-wrapper-forms.org][016]] (wrapper forms) and [[file:018-markup-nesting.org][018]] (markup): the same approach, depth that reflects logic.
+- [[file:020-test-definition-names.org][020]]: attribute findings inside a test to that test, which this item leaves out.
+
+* Results
+- Decision: built-in lists matched by symbol name, not configurable. Test definitions (=test=, =def-test=, =define-test=, =deftest=) are roots like =defun=; assertion and grouping forms (FiveAM =is=, =is-true=, =is-false=, =is-every=, =signals=, =finishes=; Parachute =isnt=, =is-values=, =isnt-values=, =true=, =false=, =of-type=, =finish=, =fail=; rove =ok=, =ng=, =outputs=, =expands=, =testing=) add no level. A misread name costs at most one level, the same trade-off as =with-*= (016), and test files that need more room already have the =tests= profile through 014's path-scoped config. A form named =test= whose second element is not a name (=(test "x" ...)=) stays an ordinary call. Documented in docs/analyzer-contract.md, "Nesting Depth".
+- The test name, =def-test='s option list and Parachute's leading =:key value= options are not walked, so =(def-test f (:suite s :depends-on (a b)) ...)= adds nothing for its options.
+- Nesting-depth findings on clint's own FiveAM suite (=tests/main.lisp= at =53746d4=, 100 tests; inline-call-chain unchanged at 35 under =default=):
+  | Profile | before          | after          |
+  |---------+-----------------+----------------|
+  | strict  | 38 (6 errors)   | 14 (2 errors)  |
+  | default | 19 (2 errors)   | 2 (0 errors)   |
+  | tests   | 2               | 0              |
+  The two left under =default= are real logic: =every > lambda > and > = > length > json-array-items > json-object-field= (7 levels) and =call-with-baseline-sandbox > lambda > edit-sandbox-source > lambda > concatenate > substitute-string-once > subseq= (7 levels). Before, every one of the 19 paths started =test >= and most went on =is >=.
+- clint =src/=: no change (same 33 findings under =default=, only line numbers moved); =--fail-on error src= still passes.
+- green-stuff =tests/= was not re-measured: the repository was not reachable from the session that did this work. The evidence paths lose two levels by construction (=test > is > not > search > system-prompt-addendum > main-session= is now =not > search > system-prompt-addendum > main-session=, 4 levels; =test > is > wait-until > lambda > not > agent-busy-p= is now 4), so they pass under =default=. Re-run =clint tests/= there to confirm the counts.
+- Fixtures: =tests/fixtures/clean/test-framework-forms.lisp= (FiveAM, Parachute and rove tests, clean under =strict=) and =tests/fixtures/findings/test-framework-deep-logic.lisp= (a FiveAM test whose logic is nine levels deep: still an error under =default=). Tests: =analyzer-entrypoint-treats-test-definitions-and-assertions-as-roots=, =analyzer-entrypoint-counts-logic-inside-test-definitions=, =analyzer-entrypoint-measures-test-bodies-like-defun-bodies=.
+- Not done here: findings inside a test are still reported as outside any top-level definition (no =definition_name=), because adding names changes baseline keys for test files. Split out as 020.
+  Path =src/analyzer-nesting.lisp=, recorded 2026-11-21.
