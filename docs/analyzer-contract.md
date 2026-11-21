@@ -14,7 +14,7 @@ This document locks the first-release analyzer contract for the `clint` reposito
 - Definition attribution: diagnostics may expose optional `definition_name` when they can be attributed to an enclosing supported top-level definition; the field is absent otherwise.
 - Parse-failure policy: parse- and reader-stage failures stop analysis for that file at the first failure, while later files in the same invocation still continue.
 - Ambiguous forms: treat macros and reader-conditionals conservatively. Only known built-in structural forms are analyzed structurally; ambiguous forms are skipped rather than guessed.
-- Function-like definitions in v1: top-level `defun`, `defmacro`, and `defmethod`.
+- Function-like definitions in v1: top-level `defun`, `defmacro`, and `defmethod`. Since 2026-11-21 (backlog 020), top-level test definitions count too; see "Test Definitions" below.
 - Initial MVP rules: `nesting-depth`, `definition-length`, `dense-branch`, and `inline-call-chain`. Added since: `duplicate-definition` (cross-file, see below).
 - Deferred rules: `binding-overload` and `multi-responsibility` stay out of the first release unless later work proves they are cheap and low-noise.
 
@@ -51,6 +51,16 @@ This deliberately changes how `nesting-depth` measures depth; see backlog items 
 - Quoted and quasiquoted data and `declare` forms are not walked.
 - Default thresholds are unchanged (warning above 5, error above 7). Measured on clint, spectacl and green-stuff, the rework alone removes most nesting findings while keeping deep logic flagged; the numbers are in `backlog/016-discount-wrapper-forms.org`.
 - Reporting (backlog 013): `nesting-depth` reports at most one warning and one error per top-level form, at the first form (in source order) whose depth crosses that threshold. The diagnostic's `measured` carries `depth` (at that form), `deepest` (the deepest level in the definition) and `locations` (how many forms cross that threshold). Its `explanation` lists the lines of all crossing forms and the deepest path (for example `when > dolist > case > when > if > render`), and its `suggestion` names a refactoring chosen from that path: name an inner lambda, flatten nested conditionals, extract a loop body, or extract the innermost logic. Collapsing is always on; no information is dropped because every crossing line is listed.
+
+## Test Definitions (added 2026-11-21)
+
+See backlog item 020. A top-level test definition is a definition for attribution and length, as it already was a nesting root (see "Nesting Depth").
+
+- Test definitions are top-level forms headed by `test` or `def-test` (FiveAM), `define-test` (Parachute, lisp-unit) or `deftest` (rove, prove), recognized by symbol name in any package, whose second element is a name: a non-keyword symbol, or a list headed by one.
+- Findings inside one carry `definition_name`: the test's name, downcased. FiveAM's `(test (name :suite suite) ...)` is named `name`. They count in the `by_definition` summary ranking and group under the test in grouped output.
+- `definition-length` measures test definitions with the same thresholds as `defun`. The `tests` profile (50 lines warning, 80 error) is the one meant for test files.
+- Test definitions are not definition records: `duplicate-definition` does not compare them.
+- Baselines: a finding's identity includes `definition_name` (backlog 015), and baselines written before this change recorded findings inside tests with an empty name. When applying a baseline, findings are matched to entries with their exact identity first. A finding still unmatched then uses an entry with an empty `definition_name` for the same path, rule and severity, if one has count left. A baseline therefore never accounts for more findings per path, rule and severity than it records, and old baselines keep working without being rewritten. `--write-baseline` writes the new names.
 
 ## Definition Records and duplicate-definition (added 2026-11-20)
 

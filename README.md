@@ -137,7 +137,7 @@ A summary also ranks top-level definitions, worst first (highest severity, then 
 clint.exe --summary --summary-by definition --top 10 src
 ```
 
-Findings outside any top-level `defun`, `defmacro` or `defmethod` count in the file and rule rankings but not in the definition ranking.
+Findings outside any top-level `defun`, `defmacro`, `defmethod` or test definition (FiveAM `test`, Parachute `define-test`, rove `deftest`, ...) count in the file and rule rankings but not in the definition ranking.
 
 Select tracked files from the current Git worktree:
 
@@ -295,7 +295,7 @@ Optional fields when they apply:
 
 Failure diagnostics use `rule_id` values `parse-error`, `reader-error`, or `analyzer-runtime-error`.
 
-`definition_name` is present when `clint` can attribute the diagnostic to an enclosing supported top-level definition (`defun`, `defmacro`, or `defmethod`). It is absent for findings outside those definitions and for analysis-failure diagnostics.
+`definition_name` is present when `clint` can attribute the diagnostic to an enclosing supported top-level definition (`defun`, `defmacro`, `defmethod`, or a test definition such as FiveAM's `test`, named after the test). It is absent for findings outside those definitions and for analysis-failure diagnostics.
 
 `failure_type` is present on failure diagnostics with one of: `parse`, `reader`, or `analyzer-runtime`.
 
@@ -325,6 +325,7 @@ clint --baseline clint-baseline.json src         # in CI and locally
 ```
 
 - A finding is identified by its file (relative to the baseline file's directory), rule, severity and enclosing definition, with a count, not by line: code that moves keeps its findings known. A definition with three known warnings of one rule stays quiet; a fourth is new.
+- Baselines written before clint named findings inside test definitions recorded them with an empty definition name. They still apply: a named finding with no entry of its own uses an empty-name entry for the same file, rule and severity, up to that entry's count.
 - A finding that gets worse is new: severity is part of the identity, so a definition whose nesting goes from warning to error fails the run.
 - With `--baseline`, output (text, JSON, grouped text, summary) and the exit code cover only the findings beyond the baseline; JSON keeps the plain array shape. The number of known findings is printed to stderr.
 - Refresh the baseline with `--write-baseline` after cleanups so fixed findings can't come back unnoticed. `--write-baseline` and `--baseline` can't be combined; a malformed baseline file is a usage error (exit 2).

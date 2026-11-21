@@ -104,22 +104,45 @@
 
 ;;; Filtering
 
+(defun unnamed-baseline-key (key)
+  "KEY with its definition name blanked, as baselines recorded findings
+outside any definition."
+  (append (butlast key) (list "")))
+
+(defun take-baseline-count (remaining key)
+  (when (plusp (gethash key remaining 0))
+    (decf (gethash key remaining))
+    t))
+
+(defun entries-beyond-baseline (entries remaining key-function)
+  "The (diagnostic . key) ENTRIES whose key, through KEY-FUNCTION, has no
+count left in REMAINING. Each entry that does have one uses it up."
+  (loop for entry in entries
+        for key = (funcall key-function (cdr entry))
+        unless (take-baseline-count remaining key)
+          collect entry))
+
 (defun diagnostics-beyond-baseline (diagnostics baseline-path)
   "The DIAGNOSTICS the baseline does not account for, and how many it did.
-For each identity the first COUNT diagnostics (in sorted order) are known."
+For each identity the first COUNT diagnostics (in sorted order) are known.
+Exact identities are matched first. A named finding left over may then use
+an entry with an empty definition name for the same file, rule and
+severity: baselines written before a form gained a name (test definitions,
+backlog 020) recorded its findings that way. Either way a baseline never
+accounts for more findings per file, rule and severity than it records."
   (let ((remaining (make-hash-table :test #'equal))
-        (directory (baseline-directory baseline-path))
-        (known 0))
+        (directory (baseline-directory baseline-path)))
     (loop for (key . count) in (load-baseline baseline-path)
           do (incf (gethash key remaining 0) count))
-    (values (loop for diagnostic in diagnostics
-                  for key = (diagnostic-baseline-key diagnostic directory)
-                  if (plusp (gethash key remaining 0))
-                    do (decf (gethash key remaining))
-                       (incf known)
-                  else
-                    collect diagnostic)
-            known)))
+    (let* ((keyed (loop for diagnostic in diagnostics
+                        collect (cons diagnostic
+                                      (diagnostic-baseline-key diagnostic
+                                                               directory))))
+           (unmatched (entries-beyond-baseline keyed remaining #'identity))
+           (beyond (entries-beyond-baseline unmatched remaining
+                                            #'unnamed-baseline-key)))
+      (values (mapcar #'car beyond)
+              (- (length diagnostics) (length beyond))))))
 
 (defun report-baseline-matches (known baseline-path)
   (when (plusp known)

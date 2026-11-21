@@ -17,12 +17,6 @@
     "BLOCK" "CATCH" "TAGBODY" "EVAL-WHEN" "THE")
   "Forms that bind or wrap a body without adding a level of logic.")
 
-(defparameter +test-definition-form-names+
-  '("TEST" "DEF-TEST"                   ; FiveAM
-    "DEFINE-TEST"                       ; Parachute, lisp-unit
-    "DEFTEST")                          ; rove, prove
-  "Test-framework definitions: roots like DEFUN, whose body starts at depth 0.")
-
 (defparameter +assertion-form-names+
   '("IS" "IS-TRUE" "IS-FALSE" "IS-EVERY" "SIGNALS" "FINISHES" ; FiveAM
     "ISNT" "IS-VALUES" "ISNT-VALUES" "TRUE" "FALSE" "OF-TYPE"  ; Parachute
@@ -38,14 +32,6 @@
   '("FOR" "AS" "WITH" "USING" "INTO")
   "LOOP keywords followed by a variable or destructuring pattern.")
 
-(defun cst-head-name (cst)
-  (let ((head (cst-head-symbol cst)))
-    (and head (symbol-name head))))
-
-(defun cst-list-p (cst)
-  (and (typep cst 'cst:cst)
-       (cst:consp cst)))
-
 (defun with-macro-name-p (name)
   (and (> (length name) 5)
        (string= "WITH-" name :end2 5)))
@@ -53,24 +39,6 @@
 (defun markup-cst-p (cst)
   (let ((head (cst-head-symbol cst)))
     (and head (keywordp head))))
-
-(defun name-in-list-p (cst names)
-  (let ((name (cst-head-name cst)))
-    (and name (member name names :test #'string=))))
-
-(defun definition-name-cst-p (cst)
-  "A test name: a non-keyword symbol, or a list headed by one, as in
-FiveAM's (name :suite suite)."
-  (let ((raw (cst:raw cst)))
-    (or (and raw (symbolp raw) (not (keywordp raw)))
-        (and (cst-list-p cst)
-             (let ((head (cst-head-symbol cst)))
-               (and head (not (keywordp head))))))))
-
-(defun test-definition-cst-p (cst)
-  (and (name-in-list-p cst +test-definition-form-names+)
-       (let ((name (second (cst-elements cst))))
-         (and name (definition-name-cst-p name)))))
 
 (defun assertion-cst-p (cst)
   (name-in-list-p cst +assertion-form-names+))

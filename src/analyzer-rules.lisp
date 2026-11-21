@@ -210,6 +210,39 @@
     (and head
          (member head +function-like-definition-head-symbols+ :test #'eq))))
 
+(defun cst-head-name (cst)
+  (let ((head (cst-head-symbol cst)))
+    (and head (symbol-name head))))
+
+(defun cst-list-p (cst)
+  (and (typep cst 'cst:cst)
+       (cst:consp cst)))
+
+(defparameter +test-definition-form-names+
+  '("TEST" "DEF-TEST"                   ; FiveAM
+    "DEFINE-TEST"                       ; Parachute, lisp-unit
+    "DEFTEST")                          ; rove, prove
+  "Test-framework definitions. They are roots for nesting depth (backlog 019)
+and name the findings inside them (backlog 020).")
+
+(defun name-in-list-p (cst names)
+  (let ((name (cst-head-name cst)))
+    (and name (member name names :test #'string=))))
+
+(defun definition-name-cst-p (cst)
+  "A test name: a non-keyword symbol, or a list headed by one, as in
+FiveAM's (name :suite suite)."
+  (let ((raw (cst:raw cst)))
+    (or (and raw (symbolp raw) (not (keywordp raw)))
+        (and (cst-list-p cst)
+             (let ((head (cst-head-symbol cst)))
+               (and head (not (keywordp head))))))))
+
+(defun test-definition-cst-p (cst)
+  (and (name-in-list-p cst +test-definition-form-names+)
+       (let ((name (second (cst-elements cst))))
+         (and name (definition-name-cst-p name)))))
+
 (defun definition-name-raw (definition-cst)
   (let ((elements (cst-elements definition-cst)))
     (when (and elements
@@ -220,11 +253,21 @@
   (when raw-name
     (string-downcase (princ-to-string raw-name))))
 
+(defun test-definition-name-raw (definition-cst)
+  "FiveAM writes (test (name :suite suite) ...): the name is its head."
+  (let ((raw (definition-name-raw definition-cst)))
+    (if (consp raw) (first raw) raw)))
+
 (defun definition-context-for-cst (source-index cst)
-  (when (function-like-definition-cst-p cst)
-    (make-definition-context :name (definition-name-string
-                                    (definition-name-raw cst))
-                             :span (cst-span source-index cst))))
+  "The definition a top-level CST establishes for the findings inside it:
+DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
+  (flet ((context (raw-name)
+           (make-definition-context :name (definition-name-string raw-name)
+                                    :span (cst-span source-index cst))))
+    (cond ((function-like-definition-cst-p cst)
+           (context (definition-name-raw cst)))
+          ((test-definition-cst-p cst)
+           (context (test-definition-name-raw cst))))))
 
 (defun definition-lambda-list-index (definition-cst)
   (let* ((elements (cst-elements definition-cst))
@@ -390,7 +433,8 @@
 
 (defun definition-length-diagnostic-for-cst (path source-index cst
                                              warning-threshold error-threshold)
-  (when (function-like-definition-cst-p cst)
+  (when (or (function-like-definition-cst-p cst)
+            (test-definition-cst-p cst))
     (let* ((definition-context (definition-context-for-cst source-index cst))
            (span (cst-span source-index cst))
            (measured-lines (and span (span-line-count span)))

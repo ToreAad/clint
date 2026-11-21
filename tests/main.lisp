@@ -1174,6 +1174,52 @@
                  :test #'equal
                  :key (lambda (item) (json-object-field item "severity"))))))))
 
+(test main-baseline-accepts-unnamed-entries-for-named-findings
+  ;; Baselines written before backlog 020 recorded findings inside a test
+  ;; with an empty definition name. They still count, but only as many as
+  ;; were recorded for that file, rule and severity.
+  (call-with-baseline-sandbox
+   (lambda (directory)
+     (let ((test-source (uiop:read-file-string
+                         (fixture-path "findings/test-framework-deep-logic.lisp")))
+           (baseline (sandbox-file directory "baseline.json")))
+       (edit-sandbox-source directory (constantly test-source))
+       (run-main-captured (list "--write-baseline" baseline
+                                (sandbox-file directory "ranking.lisp")))
+       (let ((text (uiop:read-file-string baseline)))
+         (with-open-file (stream baseline :direction :output :if-exists :supersede)
+           (write-string (substitute-all text "\"every-order-has-a-priced-line\""
+                                         "\"\"")
+                         stream)))
+       (multiple-value-bind (exit-code stdout stderr) (run-with-baseline directory)
+         (is (= 0 exit-code))
+         (is (string= "" stdout))
+         (is (search "3 known findings in baseline" stderr)))
+       ;; A second, renamed copy of the test brings three more findings: the
+       ;; unnamed entries are used up, so they are new.
+       (edit-sandbox-source
+        directory
+        (lambda (text)
+          (format nil "~A~%~A" text
+                  (substitute-all text "every-order-has-a-priced-line"
+                                  "every-order-has-a-line"))))
+       (multiple-value-bind (exit-code stdout) (run-with-baseline directory
+                                                                  "--format" "json")
+         (let ((items (json-output-items stdout)))
+           (is (= 1 exit-code))
+           (is (= 3 (length items)))
+           (is (every (lambda (item)
+                        (equal "every-order-has-a-line"
+                               (json-object-field item "definition_name")))
+                      items))))))))
+
+(defun substitute-all (text old new)
+  (loop for position = (search old text)
+        while position
+        do (setf text (concatenate 'string (subseq text 0 position) new
+                                   (subseq text (+ position (length old)))))
+        finally (return text)))
+
 (defun substitute-string-once (text old new)
   (let ((position (search old text)))
     (concatenate 'string (subseq text 0 position) new
@@ -1470,7 +1516,28 @@
                    :deepest)))
     (is (search "(9 levels): every > lambda > when > some > lambda > and"
                 (clint/analyzer:analysis-diagnostic-explanation
-                 error-diagnostic)))))
+                 error-diagnostic)))
+    ;; Findings inside a test name that test (backlog 020).
+    (is (equal "every-order-has-a-priced-line"
+               (clint/analyzer:analysis-diagnostic-definition-name
+                error-diagnostic)))))
+
+(test analyzer-entrypoint-names-findings-inside-test-definitions
+  ;; Every test definition shape names its findings; FiveAM's
+  ;; (name :suite suite) is named by its head.
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "clean/test-framework-forms.lisp")
+                  :definition-length-warning-threshold 1
+                  :definition-length-error-threshold 50))
+         (lengths (diagnostics-for-rule
+                   "definition-length"
+                   (clint/analyzer:analysis-result-diagnostics result))))
+    (is (equal '("parses-a-single-header" "rejects-empty-input"
+                 "counts-every-item" "parachute-checks" "rove-checks")
+               (mapcar #'clint/analyzer:analysis-diagnostic-definition-name
+                       lengths)))
+    (is (equal '(:lines 4)
+               (clint/analyzer:analysis-diagnostic-measured (first lengths))))))
 
 (defun nesting-diagnostics-for-string (source warning-threshold error-threshold)
   (let ((index (clint/analyzer::build-source-index source)))
