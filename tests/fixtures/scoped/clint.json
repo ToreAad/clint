@@ -1,0 +1,6 @@
+{
+  "overrides": [
+    { "paths": ["tests/**"], "profile": "tests" },
+    { "paths": ["legacy/*.lisp"], "fail_on": "none" }
+  ]
+}

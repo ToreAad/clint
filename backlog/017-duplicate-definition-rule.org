@@ -1,6 +1,6 @@
 #+TITLE: 017 Add a cross-file duplicate-definition rule
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Improve clint signal density and repo adoption workflows
 :DEPENDS:
 :ERGO_ID: GJV7AZ
@@ -25,3 +25,12 @@ Catch a definition that silently replaces another one with the same name elsewhe
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Results
+- New rule =duplicate-definition= (error by default). The analyzer returns per-file definition records (namespace, package-qualified key, span); the CLI groups the records of all analyzed files and reports every definition after the first (in path and line order, so independent of the order files were analyzed in), each naming all locations in its message and in a new JSON =locations= array.
+- Built in: functions (=defun=, =defmacro=, =defgeneric=), variables (=defvar=, =defparameter=, =defconstant=, =define-symbol-macro=), types (=defclass=, =defstruct=, =define-condition=, =deftype=), packages (=defpackage=). =defmethod= is ignored; =#+=/=#-= alternatives are never read; top-level =progn=, =eval-when= and =locally= are searched (the gap green-stuff found in its own check, its backlog 054).
+- Names are package-qualified from an explicit qualifier or the file's =in-package=. The parser now remembers the qualifier of symbols from packages that aren't loaded, so =foo:bar= and =baz:bar= differ.
+- Custom definers: =rules.duplicate-definition.definers= maps a macro name to a namespace and an optional key: argument numbers and ={"arg": 2, "keyword": "method", "default": "get"}= for keyword values inside an argument list (green-stuff's routes). Malformed definer config is a usage error naming the bad key.
+- Fixtures: =tests/fixtures/duplicates/across/= (two files, plus a same-named function in another package and an explicitly qualified one), =duplicates/within.lisp= (defstruct vs defclass, =eval-when= vs =progn=, two defmethods, a =#+= alternative), =duplicates/custom/= (routes and tabs). Tests cover these, =--disable duplicate-definition=, invalid definer config, and no findings on clint's own =src/=.
+- No false positives on clint (src and tests), spectacl (src and tests) or green-stuff (src and tests, with its =define-tab=, =define-route=, =define-message= and =define-command= declared). Injected duplicates in green-stuff (=reload=, a second GET =/login= route, a second =kanban= tab) were each reported with both locations.
+  Path =src/analyzer-definitions.lisp=, =src/cli-duplicates.lisp=, recorded 2026-11-20.

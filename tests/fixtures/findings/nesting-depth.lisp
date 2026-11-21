@@ -1,8 +1,9 @@
-(defun nesting-depth-demo (value ready)
+(defun nesting-depth-demo (orders ready)
   (when ready
-    (let ((customer value))
-      (if customer
-          (let ((address customer))
-            (when address
-              (render address)))
-          nil))))
+    (dolist (order orders)
+      (let ((items (getf order :items)))
+        (if items
+            (when ready
+              (dolist (item items)
+                (render item)))
+            nil)))))

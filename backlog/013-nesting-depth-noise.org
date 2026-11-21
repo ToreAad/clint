@@ -1,6 +1,6 @@
 #+TITLE: 013 Reduce nesting-depth noise and strengthen guidance
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Improve clint signal density and repo adoption workflows
 :DEPENDS:
 :ERGO_ID: YB4NYV
@@ -36,3 +36,10 @@ If the design, acceptance criteria, or repository reality is ambiguous, stop and
 * Field evidence (green-stuff, 2026-11-18)
 - Default profile on 1,138 lines of Lisp: 77 nesting-depth findings (68 warnings, all at depth 6, and 9 errors). Single definitions produced long runs for the same nesting: =parse-options= in a launcher script 12 (10 warnings, 2 errors) for one =loop=/=cond=, =run-turn= 7, =login-page= 5
 - The errors led to useful helper extractions. The warnings were ignored. See also the depth-counting task under the same epic
+
+* Results
+- Decision: collapse automatically, no option. Each top-level form gets at most one nesting warning and one nesting error, at the first crossing form; the explanation lists every crossing line, so nothing is lost. Severity transitions stay visible (a definition that reaches error depth keeps both its warning and its error).
+- Guidance: =measured= now has =depth=, =deepest= and =locations=; the explanation gives the deepest path (=if > maphash > lambda > when > and > ...=); the =suggestion= field (now also printed as a =suggestion:= line in text output) picks a refactoring from that path: name an inner lambda or local function, flatten three or more nested conditionals, extract a loop body, or extract the innermost logic.
+- Effect under the default profile (findings after 016/018, then after collapsing): clint src 29 to 6, spectacl src 21 to 12, green-stuff src 22 to 17, green-stuff tests 34 to 27, green-stuff before 9cd8f62 14 to 7 (one per definition). =parse-options=, which had 12 findings in a row in the field evidence, now has none (016), and a definition like it would get at most two.
+- Fixture =tests/fixtures/findings/nesting-collapse.lisp= (four sibling branches cross the warning threshold, one reaches error). Tests: =analyzer-entrypoint-collapses-nesting-findings-per-definition=, =analyzer-entrypoint-suggests-naming-an-inner-lambda=.
+  Path =src/analyzer-nesting.lisp=, recorded 2026-11-20.

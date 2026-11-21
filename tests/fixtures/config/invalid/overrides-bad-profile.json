@@ -1,0 +1,1 @@
+{ "overrides": [ { "paths": ["tests/**"], "profile": "lenient" } ] }

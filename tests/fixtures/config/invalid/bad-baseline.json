@@ -1,0 +1,1 @@
+{ "version": 1, "findings": [ { "path": "a.lisp", "rule_id": "nesting-depth", "severity": "warning", "definition_name": "f", "count": 0 } ] }

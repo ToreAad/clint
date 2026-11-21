@@ -25,7 +25,10 @@
   (max-branch-lines clint/analyzer::+default-max-branch-lines+)
   (max-branch-forms clint/analyzer::+default-max-branch-forms+)
   (inline-call-chain-enabled t)
-  (max-inline-call-depth clint/analyzer::+default-max-inline-call-depth+))
+  (max-inline-call-depth clint/analyzer::+default-max-inline-call-depth+)
+  (duplicate-definition-enabled t)
+  (definers '())
+  (overrides '()))
 
 (defstruct cli-arguments
   help-requested-p
@@ -35,6 +38,10 @@
   exclude-globs
   git-tracked-p
   summary-requested-p
+  (summary-view "all")
+  summary-top
+  baseline-path
+  write-baseline-path
   explicit-config-path
   enable-disable-operations
   profile
@@ -50,9 +57,12 @@
   '("definition-length"
     "nesting-depth"
     "dense-branch"
-    "inline-call-chain"))
+    "inline-call-chain"
+    "duplicate-definition"))
 
 (defparameter +help-flags+ '("--help" "-h"))
+(defparameter +summary-views+ '("all" "definition" "file" "rule")
+  "Values of --summary-by: which bucket lists a summary shows.")
 (defparameter +quickstart-command+ "quickstart")
 (defparameter +known-output-formats+ '("text" "grouped-text" "json"))
 (defparameter +known-fail-on-levels+ '("note" "warning" "error" "none"))
@@ -166,6 +176,8 @@
          (cli-settings-dense-branch-enabled settings))
         ((string= rule-id clint/analyzer::+inline-call-chain-rule-id+)
          (cli-settings-inline-call-chain-enabled settings))
+        ((string= rule-id "duplicate-definition")
+         (cli-settings-duplicate-definition-enabled settings))
         ((string= rule-id "parse-error")
          t)
         ((string= rule-id "reader-error")
@@ -184,6 +196,8 @@
          (setf (cli-settings-dense-branch-enabled settings) enabledp))
         ((string= rule-id clint/analyzer::+inline-call-chain-rule-id+)
          (setf (cli-settings-inline-call-chain-enabled settings) enabledp))
+        ((string= rule-id "duplicate-definition")
+         (setf (cli-settings-duplicate-definition-enabled settings) enabledp))
         (t
          (usage-error "unknown rule id: ~A" rule-id)))
   settings)
@@ -209,6 +223,10 @@
        (null (cli-arguments-exclude-globs result))
        (not (cli-arguments-git-tracked-p result))
        (not (cli-arguments-summary-requested-p result))
+       (null (cli-arguments-summary-top result))
+       (null (cli-arguments-baseline-path result))
+       (null (cli-arguments-write-baseline-path result))
+       (string= (cli-arguments-summary-view result) "all")
        (null (cli-arguments-definition-length-warning-threshold result))
        (null (cli-arguments-nesting-depth-warning-threshold result))
        (null (cli-arguments-max-branch-lines result))
@@ -259,6 +277,34 @@
     (t
      nil)))
 
+(defun parse-cli-run-option (result arguments value-index option)
+  "Options that shape the run's output: summary views and baselines."
+  (cond
+    ((string= option "--summary-by")
+     (setf (cli-arguments-summary-view result)
+           (ensure-member-value
+            (string-downcase
+             (require-cli-option-argument arguments value-index option))
+            +summary-views+
+            "summary view"))
+     value-index)
+    ((string= option "--baseline")
+     (setf (cli-arguments-baseline-path result)
+           (require-cli-option-argument arguments value-index option))
+     value-index)
+    ((string= option "--write-baseline")
+     (setf (cli-arguments-write-baseline-path result)
+           (require-cli-option-argument arguments value-index option))
+     value-index)
+    ((string= option "--top")
+     (setf (cli-arguments-summary-top result)
+           (parse-non-negative-integer
+            (require-cli-option-argument arguments value-index option)
+            option))
+     value-index)
+    (t
+     nil)))
+
 (defun parse-cli-flag-option (result index option)
   (cond
     ((string= option "--git-tracked")
@@ -273,6 +319,7 @@
 (defun parse-cli-scalar-option (result arguments index option)
   (let ((value-index (1+ index)))
     (or (parse-cli-valued-scalar-option result arguments value-index option)
+        (parse-cli-run-option result arguments value-index option)
         (parse-cli-flag-option result index option))))
 
 (defun parse-cli-toggle-option (result arguments index option)
@@ -357,6 +404,13 @@
        (values index parsing-options-p)))))
 
 (defun validate-cli-arguments (result)
+  (when (and (or (cli-arguments-summary-top result)
+                 (string/= (cli-arguments-summary-view result) "all"))
+             (not (cli-arguments-summary-requested-p result)))
+    (usage-error "--summary-by and --top only apply with --summary"))
+  (when (and (cli-arguments-baseline-path result)
+             (cli-arguments-write-baseline-path result))
+    (usage-error "use either --baseline or --write-baseline, not both"))
   (when (and (cli-arguments-quickstart-requested-p result)
              (cli-arguments-input-paths result))
     (usage-error "quickstart does not accept input paths"))
@@ -475,7 +529,8 @@
                    "error_threshold"
                    "max_lines"
                    "max_forms"
-                   "max_depth")
+                   "max_depth"
+                   "definers")
                  (format nil "rules.~A" rule-id))))
     (maybe-merge-rule-enabled-flag settings rule-id object)
     (cond
@@ -486,8 +541,19 @@
       ((string= rule-id clint/analyzer::+dense-branch-rule-id+)
        (merge-dense-branch-rule-config settings object))
       ((string= rule-id clint/analyzer::+inline-call-chain-rule-id+)
-       (merge-inline-call-chain-rule-config settings object))))
+       (merge-inline-call-chain-rule-config settings object))
+      ((string= rule-id "duplicate-definition")
+       (merge-duplicate-definition-rule-config settings object))))
   settings)
+
+(defun merge-duplicate-definition-rule-config (settings object)
+  (multiple-value-bind (definers presentp)
+      (json-object-value object "definers")
+    (when presentp
+      (setf (cli-settings-definers settings)
+            (parse-definers-config
+             definers
+             "rules.duplicate-definition.definers")))))
 
 (defun maybe-merge-config-format (settings object description)
   (multiple-value-bind (output-format presentp)
@@ -529,14 +595,20 @@
                 (merge-rule-config settings (car entry) (cdr entry)))
               (json-object-entries rules-object))))))
 
-(defun merge-config-object-into-settings (settings value description)
+(defun merge-config-object-into-settings (settings value description
+                                          &optional base-directory)
+  "Merge config file VALUE into SETTINGS. Path-scoped \"overrides\" are kept
+in SETTINGS, with BASE-DIRECTORY (the config file's directory) for their
+globs; see src/cli-scopes.lisp."
   (let ((object (ensure-json-object-with-keys value
-                                              '("format" "fail_on" "profile" "rules")
+                                              '("format" "fail_on" "profile"
+                                                "rules" "overrides")
                                               description)))
     (maybe-merge-config-format settings object description)
     (maybe-merge-config-fail-on settings object description)
     (maybe-merge-config-profile settings object description)
     (maybe-merge-config-rules settings object description)
+    (maybe-merge-config-overrides settings object description base-directory)
     settings))
 
 (defun parse-json-config-content (content resolved-path description)
@@ -567,7 +639,9 @@
                                            :missing-ok-p missing-ok-p
                                            :description description)))
     (when json-value
-      (merge-config-object-into-settings settings json-value description)))
+      (merge-config-object-into-settings
+       settings json-value description
+       (uiop:pathname-directory-pathname (truename path)))))
   settings)
 
 (defun apply-cli-overrides (settings cli-arguments)
@@ -602,6 +676,15 @@
   settings)
 
 (defun resolve-cli-settings (cli-arguments)
+  "The settings for the run as a whole: every config layer, then CLI flags.
+Files matched by path-scoped overrides get their own settings from
+SETTINGS-FOR-PATH."
+  (apply-cli-overrides (copy-cli-settings (resolve-config-settings cli-arguments))
+                       cli-arguments))
+
+(defun resolve-config-settings (cli-arguments)
+  "Built-in defaults merged with the user, project and explicit config files,
+before CLI flags."
   (let ((settings (make-cli-settings)))
     (apply-cli-settings-profile settings "default")
     (let ((user-config (user-config-path))
@@ -612,7 +695,7 @@
       (load-config-layer settings project-config "project config" t)
       (when explicit-config
         (load-config-layer settings explicit-config "explicit config" nil)))
-    (apply-cli-overrides settings cli-arguments)))
+    settings))
 
 (defun ensure-cli-arguments-compatible-with-settings (cli-arguments settings)
   (when (and (cli-arguments-summary-requested-p cli-arguments)
@@ -724,41 +807,58 @@
       (usage-error "input path not found: ~A" raw-path))
     resolved-path))
 
+(defstruct (glob-matcher (:constructor make-glob-matcher (pattern path)))
+  pattern
+  path
+  (memo (make-hash-table :test #'equal)))
+
+(defun glob-char (matcher index)
+  (let ((pattern (glob-matcher-pattern matcher)))
+    (and (< index (length pattern)) (char pattern index))))
+
+(defun path-char (matcher index)
+  (let ((path (glob-matcher-path matcher)))
+    (and (< index (length path)) (char path index))))
+
+(defun path-segment-char-p (matcher index)
+  "True if the path has a character at INDEX that is not a separator."
+  (let ((character (path-char matcher index)))
+    (and character (char/= character #\/))))
+
+(defun match-glob-step (matcher pattern-index path-index)
+  (let ((pattern-char (glob-char matcher pattern-index)))
+    (cond ((null pattern-char)
+           (null (path-char matcher path-index)))
+          ((and (char= pattern-char #\*)
+                (eql (glob-char matcher (1+ pattern-index)) #\*))
+           ;; ** matches across separators.
+           (or (match-glob-at matcher (+ pattern-index 2) path-index)
+               (and (path-char matcher path-index)
+                    (match-glob-at matcher pattern-index (1+ path-index)))))
+          ((char= pattern-char #\*)
+           (or (match-glob-at matcher (1+ pattern-index) path-index)
+               (and (path-segment-char-p matcher path-index)
+                    (match-glob-at matcher pattern-index (1+ path-index)))))
+          ((char= pattern-char #\?)
+           (and (path-segment-char-p matcher path-index)
+                (match-glob-at matcher (1+ pattern-index) (1+ path-index))))
+          (t
+           (and (eql pattern-char (path-char matcher path-index))
+                (match-glob-at matcher (1+ pattern-index) (1+ path-index)))))))
+
+(defun match-glob-at (matcher pattern-index path-index)
+  (let ((key (cons pattern-index path-index))
+        (memo (glob-matcher-memo matcher)))
+    (multiple-value-bind (result presentp) (gethash key memo)
+      (if presentp
+          result
+          (setf (gethash key memo)
+                (match-glob-step matcher pattern-index path-index))))))
+
 (defun glob-match-p (pattern path)
-  (let* ((normalized-pattern (normalized-path-string pattern))
-         (normalized-path (normalized-path-string path))
-         (memo (make-hash-table :test #'equal)))
-    (labels ((match-at (pattern-index path-index)
-               (or (gethash (cons pattern-index path-index) memo)
-                   (setf (gethash (cons pattern-index path-index) memo)
-                         (cond
-                           ((= pattern-index (length normalized-pattern))
-                            (= path-index (length normalized-path)))
-                           ((and (< (1+ pattern-index) (length normalized-pattern))
-                                 (char= (char normalized-pattern pattern-index) #\*)
-                                 (char= (char normalized-pattern (1+ pattern-index))
-                                        #\*))
-                            (or (match-at (+ pattern-index 2) path-index)
-                                (and (< path-index (length normalized-path))
-                                     (match-at pattern-index (1+ path-index)))))
-                           ((char= (char normalized-pattern pattern-index) #\*)
-                            (or (match-at (1+ pattern-index) path-index)
-                                (and (< path-index (length normalized-path))
-                                     (not (char= (char normalized-path path-index)
-                                                 #\/))
-                                     (match-at pattern-index (1+ path-index)))))
-                           ((char= (char normalized-pattern pattern-index) #\?)
-                            (and (< path-index (length normalized-path))
-                                 (not (char= (char normalized-path path-index)
-                                             #\/))
-                                 (match-at (1+ pattern-index) (1+ path-index))))
-                           ((and (< path-index (length normalized-path))
-                                 (char= (char normalized-pattern pattern-index)
-                                        (char normalized-path path-index)))
-                            (match-at (1+ pattern-index) (1+ path-index)))
-                           (t
-                            nil))))))
-      (match-at 0 0))))
+  (match-glob-at (make-glob-matcher (normalized-path-string pattern)
+                                    (normalized-path-string path))
+                 0 0))
 
 (defun relative-selection-path (path base-directory)
   (normalized-path-string

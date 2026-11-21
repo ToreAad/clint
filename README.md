@@ -6,12 +6,13 @@ The locked first-release analyzer contract lives in `docs/analyzer-contract.md`.
 
 ## What `clint` checks
 
-`clint` ships four rule IDs in the first release:
+`clint` ships five rule IDs:
 
 - `definition-length`
 - `nesting-depth`
 - `dense-branch`
 - `inline-call-chain`
+- `duplicate-definition`
 
 Built-in profiles:
 
@@ -22,10 +23,30 @@ Built-in profiles:
   - `inline-call-chain`: warning when inline call depth exceeds 3
 - `advisory`: same as `default`, except `nesting-depth` warns at 6 and errors at 8
 - `strict`: same as `default`, except `nesting-depth` warns at 4 and errors at 6
+- `tests`: for test files, where assertions and fixtures nest by nature: `definition-length` warns at 50 lines and errors at 80, `nesting-depth` warns at 7 and errors at 9, `inline-call-chain` allows depth 4
 
 The shipped product default is the `default` profile.
 
+`nesting-depth` counts levels of logic: conditionals, loops, lambdas and calls. Forms that only bind or wrap a body (`let`, `handler-case`, `unwind-protect`, `with-*` macros, ...) and keyword-headed markup forms (`(:div ...)` in Spinneret or CL-WHO) add no level, and binding pairs, lambda lists and clause keys are never counted as calls. The exact rules are in `docs/analyzer-contract.md`, "Nesting Depth".
+
+Each top-level definition gets at most one `nesting-depth` warning and one error, at the first form that crosses the threshold. The text output adds a `detail:` line with the other crossing lines and the deepest path, and a `suggestion:` line with a concrete refactoring:
+
+```text
+src/routes.lisp:35:37: warning [nesting-depth] form is nested too deeply; consider extracting a helper or introducing intermediate bindings
+  detail: 5 forms in this definition cross the threshold, at lines 35, 36, 37, 38, 39. Deepest path (7 levels): if > maphash > lambda > when > and > > > length.
+  suggestion: give the inner LAMBDA or local function a name: make it a top-level function and pass it by name
+  hint: measured depth=6 deepest=7 locations=5; threshold warning=5 error=7
+```
+
 Parse, reader, and analyzer-runtime failures are reported as `parse-error`, `reader-error`, or `analyzer-runtime-error` diagnostics for the affected file. Parse- and reader-stage failures stop analysis for that file immediately, while multi-file runs continue for later input files when repository reality allows it.
+
+### Duplicate definitions
+
+`duplicate-definition` (error) compares everything one run analyzes, across files and within a file, and reports a definition that reuses the namespace and name of another one, because only the one loaded last takes effect. It checks functions (`defun`, `defmacro`, `defgeneric`), variables (`defvar`, `defparameter`, `defconstant`, `define-symbol-macro`), types (`defclass`, `defstruct`, `define-condition`, `deftype`) and packages (`defpackage`). `defmethod` is not checked, and forms dropped by `#+`/`#-` are never read. Top-level `progn`, `eval-when` and `locally` bodies are included.
+
+Names include their package: an explicit qualifier (`shop::total`) or else the file's latest `in-package`, so `print-order` in two packages is not a duplicate. Each duplicate after the first (in path and line order) is reported at its own location; the message and the JSON `locations` array (`path`, `line`, `column`) name every definition.
+
+Projects can add their own defining macros under `rules.duplicate-definition.definers`, keyed by the macro's name (package ignored). `namespace` is any label; `key` (default `[1]`) lists what identifies a definition: a number N is the Nth argument, and `{"arg": N, "keyword": "method", "default": "get"}` is the value of `:method` in the list that is the Nth argument, or the default. With the example config above, `(define-route "/login" (:public t) ...)` and `(define-route "/login" () ...)` clash as route `get "/login"`, while a `:method :post` route with the same path does not.
 
 ## Prerequisites
 
@@ -110,6 +131,14 @@ clint.exe --format grouped-text path\to\file.lisp
 
 `--summary` works with `text` and `json` output. It is not supported with `--format grouped-text`.
 
+A summary also ranks top-level definitions, worst first (highest severity, then most findings, then path and line), so you can see what to refactor first. `--summary-by definition|file|rule` shows only that ranking (default `all`), and `--top N` keeps the first N entries of each ranking:
+
+```powershell
+clint.exe --summary --summary-by definition --top 10 src
+```
+
+Findings outside any top-level `defun`, `defmacro` or `defmethod` count in the file and rule rankings but not in the definition ranking.
+
 Select tracked files from the current Git worktree:
 
 ```powershell
@@ -166,6 +195,7 @@ Example text summary output:
 Summary
   diagnostics: 3
   affected files: 2
+  definitions with findings: 2
   errors present: yes
 
 By severity
@@ -177,6 +207,13 @@ By rule
   parse-error: count=1 highest_severity=error
   dense-branch: count=1 highest_severity=warning
   inline-call-chain: count=1 highest_severity=warning
+
+By file
+  ...
+
+By definition
+  /path/to/overlapping-rules.lisp:1 overlapping-demo: count=2 highest_severity=warning rules=dense-branch,inline-call-chain
+  ...
 ```
 
 `path` is the resolved absolute file path that `clint` analyzed.
@@ -189,11 +226,15 @@ Supported CLI controls:
 
 - `--format text|grouped-text|json`
 - `--summary`
+- `--summary-by all|definition|file|rule`
+- `--top N`
+- `--write-baseline FILE`
+- `--baseline FILE`
 - `--include GLOB`
 - `--exclude GLOB`
 - `--git-tracked`
 - `--fail-on note|warning|error|none`
-- `--profile advisory|default|strict`
+- `--profile advisory|default|strict|tests`
 - `--max-function-lines N`
 - `--max-nesting-depth N`
 - `--max-branch-lines N`
@@ -266,8 +307,27 @@ Summary JSON objects include:
 - `affected_file_count`
 - `has_errors`
 - `by_severity`
+- `definition_count`
 - `by_rule`
 - `by_file`
+- `by_definition`: objects with `path`, `line`, `definition_name`, `count`, `highest_severity` and `rules`, worst first
+
+With `--summary-by`, only the chosen `by_*` array is present. `--top N` truncates each array; the counts above it stay totals.
+
+## Gradual adoption with a baseline
+
+To adopt `clint` in a codebase that already has findings, record them once and fail only on new ones:
+
+```sh
+clint --write-baseline clint-baseline.json src   # records current findings, exits 0
+git add clint-baseline.json
+clint --baseline clint-baseline.json src         # in CI and locally
+```
+
+- A finding is identified by its file (relative to the baseline file's directory), rule, severity and enclosing definition, with a count, not by line: code that moves keeps its findings known. A definition with three known warnings of one rule stays quiet; a fourth is new.
+- A finding that gets worse is new: severity is part of the identity, so a definition whose nesting goes from warning to error fails the run.
+- With `--baseline`, output (text, JSON, grouped text, summary) and the exit code cover only the findings beyond the baseline; JSON keeps the plain array shape. The number of known findings is printed to stderr.
+- Refresh the baseline with `--write-baseline` after cleanups so fixed findings can't come back unnoticed. `--write-baseline` and `--baseline` can't be combined; a malformed baseline file is a usage error (exit 2).
 
 ## Configuration
 
@@ -277,7 +337,8 @@ Summary JSON objects include:
 2. user config at `%APPDATA%\clint\config.json`
 3. project config at `.clint.json`
 4. explicit `--config PATH`
-5. direct CLI flags
+5. path-scoped `overrides` from those files, for matching files
+6. direct CLI flags
 
 Config files use JSON. Example:
 
@@ -305,12 +366,45 @@ Config files use JSON. Example:
     "inline-call-chain": {
       "enabled": true,
       "max_depth": 3
+    },
+    "duplicate-definition": {
+      "enabled": true,
+      "definers": {
+        "define-tab": { "namespace": "tab" },
+        "define-route": {
+          "namespace": "route",
+          "key": [{ "arg": 2, "keyword": "method", "default": "get" }, 1]
+        }
+      }
     }
   }
 }
 ```
 
 Within one config file, `profile` applies before any explicit `rules` overrides in that same file.
+
+### Path-scoped overrides
+
+A config file can give parts of the tree their own settings with `overrides`, an array of blocks that each have `paths` (globs) and at least one of `profile`, `fail_on` and `rules`:
+
+```json
+{
+  "profile": "default",
+  "overrides": [
+    { "paths": ["tests/**"], "profile": "tests" },
+    { "paths": ["legacy/**"], "fail_on": "none" },
+    { "paths": ["src/generated/*.lisp"], "rules": { "definition-length": { "enabled": false } } }
+  ]
+}
+```
+
+- Globs (`*`, `**`, `?`, as for `--include`) are matched against the file's path relative to the directory of the config file that declares the override. Start a pattern with `**/` to match anywhere, for example in the user config.
+- Precedence for one file: built-in defaults, then the global settings of each config layer (user, project, explicit), then every matching override in layer order and array order, then CLI flags. CLI flags such as `--profile` and `--max-nesting-depth` are the final layer and apply to every file.
+- Within an override, as in a whole file, `profile` applies first and replaces all thresholds; its `rules` then adjust them.
+- `fail_on` in an override sets the exit-code threshold for diagnostics in matching files: `"fail_on": "none"` reports findings there without failing the run.
+- `format` and the duplicate-definition `definers` apply to the whole run and are rejected inside an override, as are unknown keys, empty `paths` and blocks without settings.
+
+Without a config file, `clint --profile tests tests/` gives test code the relaxed profile directly.
 
 On the CLI, `--profile` applies before later `--enable`, `--disable`, and `--max-*` overrides.
 

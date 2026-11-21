@@ -1,6 +1,6 @@
 #+TITLE: 018 Count markup nesting separately from logic nesting
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Improve clint signal density and repo adoption workflows
 :DEPENDS:
 :ERGO_ID: 43HB47
@@ -27,3 +27,9 @@ Nesting depth should flag deep logic, not deep markup written in a Lisp HTML DSL
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Results
+- Keyword-headed forms count zero toward nesting depth; Lisp forms inside them count as usual. Markup macros such as =with-html-string= need no declaration: as =with-*= macros they are already wrappers (016), so the optional "declare markup macros" setting was not needed.
+- Fixtures: =tests/fixtures/clean/markup-nesting.lisp= (a ten-level Spinneret page, clean under =strict=) and =tests/fixtures/findings/markup-logic-nesting.lisp= (the same depth of logic inside markup is still flagged). Tests: =analyzer-entrypoint-does-not-count-markup-as-nesting=, =analyzer-entrypoint-counts-logic-inside-markup=.
+- Documented with 016 in docs/analyzer-contract.md ("Nesting Depth") and the README.
+  Path =src/analyzer-nesting.lisp=, recorded 2026-11-20.

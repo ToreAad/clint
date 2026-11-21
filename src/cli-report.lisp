@@ -22,7 +22,16 @@
   has-errors
   by-severity
   by-rule
-  by-file)
+  by-file
+  by-definition)
+
+(defstruct definition-bucket
+  path
+  name
+  line
+  (count 0)
+  highest-severity
+  (rules '()))
 
 (defun severity-string (severity)
   (string-downcase (symbol-name severity)))
@@ -102,11 +111,14 @@
                                                stream)))))))
 
 (defun write-diagnostic-detail (stream diagnostic &key (indent "  "))
-  (let ((explanation (clint/analyzer:analysis-diagnostic-explanation diagnostic)))
+  (let ((explanation (clint/analyzer:analysis-diagnostic-explanation diagnostic))
+        (suggestion (clint/analyzer:analysis-diagnostic-suggestion diagnostic)))
     (when explanation
       (format stream "~Adetail: ~A~%"
               indent
-              (collapse-whitespace explanation)))))
+              (collapse-whitespace explanation)))
+    (when suggestion
+      (format stream "~Asuggestion: ~A~%" indent suggestion))))
 
 (defun diagnostic-start-line (diagnostic)
   (let ((span (clint/analyzer:analysis-diagnostic-span diagnostic)))
@@ -224,7 +236,71 @@
      :has-errors (> (severity-count severity-counts :error) 0)
      :by-severity severity-counts
      :by-rule (summary-table-buckets rule-table)
-     :by-file (summary-table-buckets file-table))))
+     :by-file (summary-table-buckets file-table)
+     :by-definition (definition-buckets diagnostics))))
+
+;;; Definition buckets: which top-level definitions to refactor first.
+
+(defun diagnostic-definition-line (diagnostic)
+  (let ((span (or (clint/analyzer::analysis-diagnostic-definition-span diagnostic)
+                  (clint/analyzer:analysis-diagnostic-span diagnostic))))
+    (or (and span (clint/analyzer:source-span-start-line span)) 1)))
+
+(defun definition-bucket-key (diagnostic)
+  (let ((name (clint/analyzer:analysis-diagnostic-definition-name diagnostic)))
+    (when name
+      (list (clint/analyzer:analysis-diagnostic-path diagnostic)
+            (diagnostic-definition-line diagnostic)
+            name))))
+
+(defun add-to-definition-bucket (bucket diagnostic)
+  (let ((severity (clint/analyzer:analysis-diagnostic-severity diagnostic))
+        (rule-id (clint/analyzer:analysis-diagnostic-rule-id diagnostic)))
+    (incf (definition-bucket-count bucket))
+    (when (> (summary-severity-rank severity)
+             (summary-severity-rank (definition-bucket-highest-severity bucket)))
+      (setf (definition-bucket-highest-severity bucket) severity))
+    (pushnew rule-id (definition-bucket-rules bucket) :test #'string=)
+    bucket))
+
+(defun definition-bucket< (left right)
+  "Worst first: highest severity, then most findings, then path and line."
+  (let ((left-rank (summary-severity-rank (definition-bucket-highest-severity left)))
+        (right-rank (summary-severity-rank (definition-bucket-highest-severity right))))
+    (cond ((/= left-rank right-rank) (> left-rank right-rank))
+          ((/= (definition-bucket-count left) (definition-bucket-count right))
+           (> (definition-bucket-count left) (definition-bucket-count right)))
+          ((string/= (definition-bucket-path left) (definition-bucket-path right))
+           (string< (definition-bucket-path left) (definition-bucket-path right)))
+          (t (< (definition-bucket-line left) (definition-bucket-line right))))))
+
+(defun definition-buckets (diagnostics)
+  "One bucket per top-level definition with findings. Diagnostics outside
+any definition are counted under by_file only."
+  (let ((table (make-hash-table :test #'equal)))
+    (dolist (diagnostic diagnostics)
+      (let ((key (definition-bucket-key diagnostic)))
+        (when key
+          (add-to-definition-bucket
+           (or (gethash key table)
+               (setf (gethash key table)
+                     (make-definition-bucket :path (first key)
+                                             :line (second key)
+                                             :name (third key))))
+           diagnostic))))
+    (let ((buckets (loop for bucket being the hash-values of table
+                         do (setf (definition-bucket-rules bucket)
+                                  (sort (definition-bucket-rules bucket) #'string<))
+                         collect bucket)))
+      (stable-sort buckets #'definition-bucket<))))
+
+(defun limit-buckets (buckets top)
+  (if (and top (< top (length buckets)))
+      (subseq buckets 0 top)
+      buckets))
+
+(defun summary-view-shown-p (view section)
+  (or (string= view "all") (string= view section)))
 
 (defun render-text-diagnostics (diagnostics &optional (stream *standard-output*))
   (dolist (diagnostic diagnostics)
@@ -339,30 +415,55 @@
                  (summary-bucket-highest-severity bucket))))
       (format stream "  (none)~%")))
 
-(defun render-text-summary (diagnostics &optional (stream *standard-output*))
+(defun render-definition-bucket-section (stream buckets)
+  (format stream "By definition~%")
+  (if buckets
+      (dolist (bucket buckets)
+        (format stream "  ~A:~D ~A: count=~D highest_severity=~A rules=~{~A~^,~}~%"
+                (definition-bucket-path bucket)
+                (definition-bucket-line bucket)
+                (definition-bucket-name bucket)
+                (definition-bucket-count bucket)
+                (severity-string (definition-bucket-highest-severity bucket))
+                (definition-bucket-rules bucket)))
+      (format stream "  (none)~%")))
+
+(defun render-text-summary-totals (stream summary)
+  (format stream "Summary~%")
+  (format stream "  diagnostics: ~D~%"
+          (diagnostic-summary-diagnostic-count summary))
+  (format stream "  affected files: ~D~%"
+          (diagnostic-summary-affected-file-count summary))
+  (format stream "  definitions with findings: ~D~%"
+          (length (diagnostic-summary-by-definition summary)))
+  (format stream "  errors present: ~A~%"
+          (if (diagnostic-summary-has-errors summary) "yes" "no"))
+  (terpri stream)
+  (format stream "By severity~%")
+  (dolist (severity +summary-severity-order+)
+    (format stream "  ~A: ~D~%"
+            (severity-string severity)
+            (severity-count (diagnostic-summary-by-severity summary)
+                            severity))))
+
+(defun render-text-summary (diagnostics &key (stream *standard-output*)
+                                              (view "all") top)
+  "Text summary. VIEW (all, definition, file, rule) picks the bucket lists to
+show, TOP limits each list to its first N buckets."
   (let ((summary (build-diagnostic-summary diagnostics)))
-    (format stream "Summary~%")
-    (format stream "  diagnostics: ~D~%"
-            (diagnostic-summary-diagnostic-count summary))
-    (format stream "  affected files: ~D~%"
-            (diagnostic-summary-affected-file-count summary))
-    (format stream "  errors present: ~A~%"
-            (if (diagnostic-summary-has-errors summary) "yes" "no"))
-    (terpri stream)
-    (format stream "By severity~%")
-    (dolist (severity +summary-severity-order+)
-      (format stream "  ~A: ~D~%"
-              (severity-string severity)
-              (severity-count (diagnostic-summary-by-severity summary)
-                              severity)))
-    (terpri stream)
-    (render-summary-bucket-section stream
-                                   "By rule"
-                                   (diagnostic-summary-by-rule summary))
-    (terpri stream)
-    (render-summary-bucket-section stream
-                                   "By file"
-                                   (diagnostic-summary-by-file summary)))
+    (render-text-summary-totals stream summary)
+    (when (summary-view-shown-p view "rule")
+      (terpri stream)
+      (render-summary-bucket-section stream "By rule"
+                                     (limit-buckets (diagnostic-summary-by-rule summary) top)))
+    (when (summary-view-shown-p view "file")
+      (terpri stream)
+      (render-summary-bucket-section stream "By file"
+                                     (limit-buckets (diagnostic-summary-by-file summary) top)))
+    (when (summary-view-shown-p view "definition")
+      (terpri stream)
+      (render-definition-bucket-section
+       stream (limit-buckets (diagnostic-summary-by-definition summary) top))))
   (finish-output stream))
 
 (defun summary-bucket-json-object (bucket key-name)
@@ -390,30 +491,58 @@
                     (summary-bucket-json-object bucket key-name))
                   buckets)))
 
-(defun diagnostic-summary-json-object (summary)
+(defun definition-bucket-json-object (bucket)
+  (make-json-object
+   :entries (list (cons "path" (definition-bucket-path bucket))
+                  (cons "line" (definition-bucket-line bucket))
+                  (cons "definition_name" (definition-bucket-name bucket))
+                  (cons "count" (definition-bucket-count bucket))
+                  (cons "highest_severity"
+                        (severity-string (definition-bucket-highest-severity bucket)))
+                  (cons "rules" (make-json-array
+                                 :items (definition-bucket-rules bucket))))))
+
+(defun definition-bucket-array (buckets)
+  (make-json-array :items (mapcar #'definition-bucket-json-object buckets)))
+
+(defun summary-section-json-entries (summary view top)
+  "The by_* entries VIEW asks for, each limited to TOP buckets."
+  (loop for (section key buckets encode)
+          in (list (list "rule" "by_rule" (diagnostic-summary-by-rule summary)
+                         (lambda (list) (summary-bucket-array list "rule_id")))
+                   (list "file" "by_file" (diagnostic-summary-by-file summary)
+                         (lambda (list) (summary-bucket-array list "path")))
+                   (list "definition" "by_definition"
+                         (diagnostic-summary-by-definition summary)
+                         #'definition-bucket-array))
+        when (summary-view-shown-p view section)
+          collect (cons key (funcall encode (limit-buckets buckets top)))))
+
+(defun diagnostic-summary-json-object (summary &key (view "all") top)
   (make-json-object
    :entries
-   (list
-    (cons "diagnostic_count"
-          (diagnostic-summary-diagnostic-count summary))
-    (cons "affected_file_count"
-          (diagnostic-summary-affected-file-count summary))
-    (cons "has_errors"
-          (diagnostic-summary-has-errors summary))
-    (cons "by_severity"
-          (make-json-object
-           :entries (severity-count-json-entries summary)))
-    (cons "by_rule"
-          (summary-bucket-array (diagnostic-summary-by-rule summary)
-                                "rule_id"))
-    (cons "by_file"
-          (summary-bucket-array (diagnostic-summary-by-file summary)
-                                "path")))))
+   (append
+    (list
+     (cons "diagnostic_count"
+           (diagnostic-summary-diagnostic-count summary))
+     (cons "affected_file_count"
+           (diagnostic-summary-affected-file-count summary))
+     (cons "definition_count"
+           (length (diagnostic-summary-by-definition summary)))
+     (cons "has_errors"
+           (diagnostic-summary-has-errors summary))
+     (cons "by_severity"
+           (make-json-object
+            :entries (severity-count-json-entries summary))))
+    (summary-section-json-entries summary view top))))
 
-(defun render-json-summary (diagnostics &optional (stream *standard-output*))
+(defun render-json-summary (diagnostics &key (stream *standard-output*)
+                                              (view "all") top)
   (write-json-value
    (diagnostic-summary-json-object
-    (build-diagnostic-summary diagnostics))
+    (build-diagnostic-summary diagnostics)
+    :view view
+    :top top)
    stream)
   (finish-output stream))
 
@@ -491,7 +620,17 @@
            (and (clint/analyzer:analysis-diagnostic-threshold diagnostic)
                 (plist-json-object
                  (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
+    (setf entries
+          (push-diagnostic-json-entry
+           entries
+           "locations"
+           (locations-json-array
+            (clint/analyzer:analysis-diagnostic-locations diagnostic))))
     entries))
+
+(defun locations-json-array (locations)
+  (when locations
+    (make-json-array :items (mapcar #'plist-json-object locations))))
 
 (defun diagnostic-json-object (diagnostic)
   (let* ((span (clint/analyzer:analysis-diagnostic-span diagnostic))

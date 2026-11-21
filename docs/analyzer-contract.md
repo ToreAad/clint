@@ -15,7 +15,7 @@ This document locks the first-release analyzer contract for the `clint` reposito
 - Parse-failure policy: parse- and reader-stage failures stop analysis for that file at the first failure, while later files in the same invocation still continue.
 - Ambiguous forms: treat macros and reader-conditionals conservatively. Only known built-in structural forms are analyzed structurally; ambiguous forms are skipped rather than guessed.
 - Function-like definitions in v1: top-level `defun`, `defmacro`, and `defmethod`.
-- Initial MVP rules: `nesting-depth`, `definition-length`, `dense-branch`, and `inline-call-chain`.
+- Initial MVP rules: `nesting-depth`, `definition-length`, `dense-branch`, and `inline-call-chain`. Added since: `duplicate-definition` (cross-file, see below).
 - Deferred rules: `binding-overload` and `multi-responsibility` stay out of the first release unless later work proves they are cheap and low-noise.
 
 ## Public Entry Points
@@ -36,3 +36,21 @@ This task establishes package layout, documentation, and fixture paths only. It 
 - exit-code policy beyond the existing scaffold behavior
 
 Those behaviors belong to later implementation tasks once the contract above is fixed.
+
+## Nesting Depth (revised 2026-11-20)
+
+This deliberately changes how `nesting-depth` measures depth; see backlog items 016 and 018. Depth now reflects logic, not the forms idiomatic Lisp wraps around a body.
+
+- A form adds one level when it is a conditional, loop, `lambda`, a local function definition in `flet`/`labels`/`macrolet`, or any other symbol-headed form, including ordinary function calls and unknown macros.
+- Wrapper and binding forms add no level: `let`, `let*`, `flet`, `labels`, `macrolet`, `symbol-macrolet`, `destructuring-bind`, `multiple-value-bind`, `handler-case`, `handler-bind`, `restart-case`, `restart-bind`, `ignore-errors`, `unwind-protect`, `progn`, `prog1`, `prog2`, `multiple-value-prog1`, `locally`, `block`, `catch`, `tagbody`, `eval-when`, `the`, and every macro whose name starts with `with-`. The forms inside them are walked as usual.
+- Markup adds no level: a form headed by a keyword (`(:div ...)`, `(:button.link ...)`, as in Spinneret or CL-WHO) counts zero. Lisp forms inside markup (`dolist`, `when`, calls) still count.
+- Positions that are not forms are not walked as forms: lambda lists, binding pairs (only their init forms are walked), `cond`/`case`/`typecase`/`handler-case`/`restart-case` clause keys, `dolist`/`dotimes` variables, `do` variables, the spec list of a `with-*` macro (its forms are walked), and `loop` destructuring patterns after `for`, `as`, `with`, `using` and `into`.
+- Quoted and quasiquoted data and `declare` forms are not walked.
+- Default thresholds are unchanged (warning above 5, error above 7). Measured on clint, spectacl and green-stuff, the rework alone removes most nesting findings while keeping deep logic flagged; the numbers are in `backlog/016-discount-wrapper-forms.org`.
+- Reporting (backlog 013): `nesting-depth` reports at most one warning and one error per top-level form, at the first form (in source order) whose depth crosses that threshold. The diagnostic's `measured` carries `depth` (at that form), `deepest` (the deepest level in the definition) and `locations` (how many forms cross that threshold). Its `explanation` lists the lines of all crossing forms and the deepest path (for example `when > dolist > case > when > if > render`), and its `suggestion` names a refactoring chosen from that path: name an inner lambda, flatten nested conditionals, extract a loop body, or extract the innermost logic. Collapsing is always on; no information is dropped because every crossing line is listed.
+
+## Definition Records and duplicate-definition (added 2026-11-20)
+
+- `clint/analyzer:analyze-file` also returns the file's definition records (`analysis-result-definitions`): namespace, key, label and span of each top-level definition, found by walking top-level forms and the bodies of top-level `progn`, `eval-when` and `locally`, and tracking `in-package`. It takes `:definers` for project-specific defining macros.
+- The `duplicate-definition` rule is the one rule computed across files, by the CLI after all files are analyzed. Its diagnostics are `error` severity, carry `definition_name` (the key, e.g. `shop::order-total`), `measured.definitions` and a `locations` array with every definition's `path`, `line` and `column`. `locations` is a new optional JSON field, present only on this rule.
+- Placeholders for symbols in packages the analyzer image does not have keep their written qualifier, so `foo:bar` and `baz:bar` stay distinct.

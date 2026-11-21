@@ -1,6 +1,6 @@
 (in-package #:clint/analyzer)
 
-(defparameter +known-profile-names+ '("advisory" "default" "strict"))
+(defparameter +known-profile-names+ '("advisory" "default" "strict" "tests"))
 
 (defparameter +strict-definition-length-warning-threshold+ 30)
 (defparameter +strict-definition-length-error-threshold+ 50)
@@ -29,6 +29,12 @@
 (defparameter +advisory-max-branch-lines+ +strict-max-branch-lines+)
 (defparameter +advisory-max-branch-forms+ +strict-max-branch-forms+)
 (defparameter +advisory-max-inline-call-depth+ +strict-max-inline-call-depth+)
+
+(defparameter +tests-definition-length-warning-threshold+ 50)
+(defparameter +tests-definition-length-error-threshold+ 80)
+(defparameter +tests-nesting-depth-warning-threshold+ 7)
+(defparameter +tests-nesting-depth-error-threshold+ 9)
+(defparameter +tests-max-inline-call-depth+ 4)
 
 (defun make-profile-settings-plist (definition-length-warning-threshold
                                     definition-length-error-threshold
@@ -72,6 +78,15 @@
           +default-max-branch-lines+
           +default-max-branch-forms+
           +default-max-inline-call-depth+))
+        ((string= profile-name "tests")
+         (make-profile-settings-plist
+          +tests-definition-length-warning-threshold+
+          +tests-definition-length-error-threshold+
+          +tests-nesting-depth-warning-threshold+
+          +tests-nesting-depth-error-threshold+
+          +default-max-branch-lines+
+          +default-max-branch-forms+
+          +tests-max-inline-call-depth+))
         ((string= profile-name "strict")
          (make-profile-settings-plist
           +strict-definition-length-warning-threshold+
@@ -401,86 +416,6 @@
                                                           warning-threshold
                                                           error-threshold))
                   forms)))
-
-(defun nesting-children (cst)
-  (cond ((function-like-definition-cst-p cst)
-         (definition-body-csts cst))
-        (t
-         (cst-children-for-walk cst))))
-
-(defun nesting-node-counts-as-depth-p (cst)
-  (and (not (function-like-definition-cst-p cst))
-       (or (member (cst-head-symbol cst)
-                   +ordinary-structural-head-symbols+
-                   :test #'eq)
-           (ordinary-call-cst-p cst))))
-
-(defun nesting-node-depth (cst current-depth)
-  (if (nesting-node-counts-as-depth-p cst)
-      (1+ current-depth)
-      current-depth))
-
-(defun maybe-nesting-depth-diagnostic (path source-index cst node-depth
-                                       current-depth
-                                       warning-threshold error-threshold
-                                       definition-context)
-  (let ((parent-severity (severity-for-thresholds current-depth
-                                                  warning-threshold
-                                                  error-threshold))
-        (node-severity (severity-for-thresholds node-depth
-                                                warning-threshold
-                                                error-threshold)))
-    (when (and node-severity
-               (not (eq node-severity parent-severity)))
-      (make-nesting-depth-diagnostic path
-                                     (cst-span source-index cst)
-                                     node-depth
-                                     warning-threshold
-                                     error-threshold
-                                     node-severity
-                                     :definition-context
-                                     definition-context))))
-
-(defun analyze-nesting-node (path source-index cst current-depth
-                             warning-threshold error-threshold
-                             definition-context)
-  (when (typep cst 'cst:cst)
-    (let* ((node-depth (nesting-node-depth cst current-depth))
-           (diagnostics '()))
-      (let ((diagnostic (maybe-nesting-depth-diagnostic path
-                                                        source-index
-                                                        cst
-                                                        node-depth
-                                                        current-depth
-                                                        warning-threshold
-                                                        error-threshold
-                                                        definition-context)))
-        (when diagnostic
-          (push diagnostic diagnostics)))
-      (dolist (child (nesting-children cst))
-        (setf diagnostics
-              (nconc diagnostics
-                     (analyze-nesting-node path source-index child node-depth
-                                           warning-threshold
-                                           error-threshold
-                                           definition-context))))
-      diagnostics)))
-
-(defun nesting-depth-diagnostics-for-forms (path source-index forms
-                                            warning-threshold error-threshold)
-  (let ((diagnostics '()))
-    (dolist (form forms)
-      (let* ((cst (parsed-form-cst form))
-             (definition-context (definition-context-for-cst source-index cst)))
-        (setf diagnostics
-              (nconc diagnostics
-                     (analyze-nesting-node path source-index
-                                           cst
-                                           0
-                                           warning-threshold
-                                           error-threshold
-                                           definition-context)))))
-    diagnostics))
 
 (defun if-branch-form-count (branch-cst)
   (if (and (typep branch-cst 'cst:cst)

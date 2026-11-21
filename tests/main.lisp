@@ -129,7 +129,7 @@
     (is (search "SELECT REPO FILES SAFELY" stdout))
     (is (search "2. USE JSON FOR TOOLS" stdout))
     (is (search "Profiles: advisory, default, strict" stdout))
-    (is (search "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain"
+    (is (search "Rule IDs: definition-length, nesting-depth, dense-branch, inline-call-chain, duplicate-definition"
                 stdout))
     (is (not (search "task run --" stdout)))
     (is (string= "" stderr))))
@@ -341,6 +341,75 @@
     (is (search (fixture-namestring "findings/dense-branch.lisp")
                 stdout))))
 
+(defun summary-definition-names (stdout)
+  (mapcar (lambda (bucket) (json-object-field bucket "definition_name"))
+          (clint::json-array-items
+           (json-object-field (parse-json-output stdout) "by_definition"))))
+
+(test main-summary-ranks-definitions-worst-first
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--summary" "--format" "json" "--fail-on" "none"
+             (fixture-path "summary/ranking.lisp")))
+    (let* ((summary (parse-json-output stdout))
+           (buckets (clint::json-array-items
+                     (json-object-field summary "by_definition")))
+           (worst (first buckets)))
+      (is (= 0 exit-code))
+      (is (string= "" stderr))
+      ;; The error outranks definitions with more warnings.
+      (is (equal '("deep-error" "many-warnings" "one-warning")
+                 (summary-definition-names stdout)))
+      (is (= 3 (json-object-field summary "definition_count")))
+      (is (equal "error" (json-object-field worst "highest_severity")))
+      (is (equal '("nesting-depth")
+                 (clint::json-array-items (json-object-field worst "rules"))))
+      (is (equal 2 (json-object-field (second buckets) "count")))
+      (is (equal '("dense-branch" "inline-call-chain")
+                 (clint::json-array-items
+                  (json-object-field (second buckets) "rules")))))))
+
+(test main-summary-by-definition-with-top
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--summary" "--summary-by" "definition" "--top" "1"
+             "--fail-on" "none"
+             (fixture-path "summary/ranking.lisp")))
+    (is (= 0 exit-code))
+    (is (search "  definitions with findings: 3" stdout))
+    (is (search "By definition" stdout))
+    (is (search (format nil "~A:1 deep-error: count=2 highest_severity=error rules=nesting-depth"
+                        (fixture-namestring "summary/ranking.lisp"))
+                stdout))
+    (is (not (search "many-warnings" stdout)))
+    (is (not (search "By rule" stdout)))
+    (is (not (search "By file" stdout))))
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--summary" "--summary-by" "rule" "--format" "json"
+             "--fail-on" "none"
+             (fixture-path "summary/ranking.lisp")))
+    (let ((summary (parse-json-output stdout)))
+      (is (= 0 exit-code))
+      (is (json-object-field summary "by_rule"))
+      (is (not (nth-value 1 (clint::json-object-value summary "by_file"))))
+      (is (not (nth-value 1 (clint::json-object-value summary "by_definition")))))))
+
+(test main-rejects-summary-options-without-summary
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--top" "3" (fixture-path "summary/ranking.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "--summary-by and --top only apply with --summary" stderr)))
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--summary" "--summary-by" "author"
+             (fixture-path "summary/ranking.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "invalid summary view" stderr))))
+
 (test main-emits-zero-count-text-summary-for-clean-input
   (multiple-value-bind (exit-code stdout stderr)
       (run-main-captured
@@ -351,7 +420,7 @@
     (is (search "  diagnostics: 0" stdout))
     (is (search "  affected files: 0" stdout))
     (is (search "  errors present: no" stdout))
-    (is (= 2 (count-substring-occurrences "  (none)" stdout)))))
+    (is (= 3 (count-substring-occurrences "  (none)" stdout)))))
 
 (test main-summary-preserves-fail-on-exit-threshold
   (multiple-value-bind (exit-code stdout stderr)
@@ -421,7 +490,7 @@
                inline-pos
                nesting-pos
                (< dense-pos inline-pos nesting-pos)))
-      (is (search "hint: measured depth=5; threshold warning=4 error=6"
+      (is (search "hint: measured depth=5 deepest=5 locations=1; threshold warning=4 error=6"
                   stdout)))))
 
 (test main-emits-empty-json-array-for-clean-input
@@ -852,7 +921,277 @@
     (assert-invalid-config "config/invalid/malformed.json" "malformed JSON")
     (assert-invalid-config "config/invalid/unknown-key.json" "unknown key")
     (assert-invalid-config "config/invalid/bad-value.json" "must be a non-negative integer")
-    (assert-invalid-config "config/invalid/bad-profile.json" "invalid explicit config.profile")))
+    (assert-invalid-config "config/invalid/bad-profile.json" "invalid explicit config.profile")
+    (assert-invalid-config "config/invalid/overrides-not-array.json"
+                           "explicit config.overrides must be an array")
+    (assert-invalid-config "config/invalid/overrides-empty-paths.json"
+                           "explicit config.overrides[0].paths must be a non-empty array of glob strings")
+    (assert-invalid-config "config/invalid/overrides-no-settings.json"
+                           "explicit config.overrides[0] has no settings")
+    (assert-invalid-config "config/invalid/overrides-unknown-key.json"
+                           "unknown key \"format\" in explicit config.overrides[0]")
+    (assert-invalid-config "config/invalid/overrides-bad-profile.json"
+                           "invalid explicit config.overrides[0].profile")
+    (assert-invalid-config "config/invalid/overrides-definers.json"
+                           "definers apply to the whole run")
+    (assert-invalid-config "config/invalid/bad-definer.json"
+                           "rules.duplicate-definition.definers.define-route.key[0] must be a positive argument number")))
+
+(defun duplicate-items (output)
+  (remove "duplicate-definition" (json-output-items output)
+          :test-not #'equal
+          :key (lambda (item) (json-object-field item "rule_id"))))
+
+(defun duplicate-messages (output)
+  (mapcar (lambda (item) (json-object-field item "message"))
+          (duplicate-items output)))
+
+(test main-reports-duplicate-definitions-across-files
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format" "json" (fixture-path "duplicates/across")))
+    (let ((items (duplicate-items stdout)))
+      (is (= 1 exit-code))
+      (is (string= "" stderr))
+      (is (= 3 (length items)))
+      (is (every (lambda (item)
+                   (and (equal "error" (json-object-field item "severity"))
+                        (search "reports.lisp" (json-object-field item "path"))
+                        (= 2 (length (clint::json-array-items
+                                      (json-object-field item "locations"))))))
+                 items))
+      (is (equal '("function shop::order-total" "variable shop::*tax-rate*"
+                   "function shop::print-order")
+                 (mapcar (lambda (message) (subseq message 0 (search " is defined" message)))
+                         (duplicate-messages stdout))))
+      (is (search "is defined 2 times: " (first (duplicate-messages stdout))))
+      (is (equal (fixture-namestring "duplicates/across/orders.lisp")
+                 (json-object-field
+                  (first (clint::json-array-items
+                          (json-object-field (first items) "locations")))
+                  "path"))))))
+
+(test main-reports-duplicate-definitions-within-one-file
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json" (fixture-path "duplicates/within.lisp")))
+    (is (= 1 exit-code))
+    ;; defstruct and defclass POINT clash, and HELPER is defined in an
+    ;; EVAL-WHEN and in a PROGN; the two DEFMETHODs and the #+ alternative
+    ;; are not duplicates.
+    (is (equal '("type within-demo::point" "function within-demo::helper")
+               (mapcar (lambda (message) (subseq message 0 (search " is defined" message)))
+                       (duplicate-messages stdout))))))
+
+(test main-reports-duplicates-of-configured-definers
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json"
+             "--config" (fixture-path "duplicates/custom/clint.json")
+             (fixture-path "duplicates/custom/routes.lisp")))
+    (is (= 1 exit-code))
+    (is (equal '("route get \"/login\"" "tab web::kanban")
+               (mapcar (lambda (message) (subseq message 0 (search " is defined" message)))
+                       (duplicate-messages stdout)))))
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json" (fixture-path "duplicates/custom/routes.lisp")))
+    (is (= 0 exit-code))
+    (is (null (duplicate-items stdout)))))
+
+(test main-can-disable-duplicate-definition
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json" "--fail-on" "error"
+             "--disable" "duplicate-definition"
+             (fixture-path "duplicates/within.lisp")))
+    (is (= 0 exit-code))
+    (is (null (duplicate-items stdout)))))
+
+(test main-finds-no-duplicate-definitions-in-clint-source
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json" "--fail-on" "none" (repo-path "src/")))
+    (is (= 0 exit-code))
+    (is (null (duplicate-items stdout)))))
+
+(defun scoped-nesting-paths (stdout)
+  (mapcar (lambda (item) (file-namestring (json-object-field item "path")))
+          (remove "nesting-depth" (json-output-items stdout)
+                  :test-not #'equal
+                  :key (lambda (item) (json-object-field item "rule_id")))))
+
+(test main-applies-path-scoped-profile
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format" "json"
+             "--config" (fixture-path "scoped/clint.json")
+             (fixture-path "scoped/src/orders.lisp")
+             (fixture-path "scoped/tests/orders-test.lisp")))
+    (is (= 1 exit-code))
+    (is (string= "" stderr))
+    ;; The same depth-6 code warns under src/ but not under the tests profile.
+    (is (equal '("orders.lisp") (scoped-nesting-paths stdout)))))
+
+(test main-keeps-global-behavior-without-overrides
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json"
+             (fixture-path "scoped/src/orders.lisp")
+             (fixture-path "scoped/tests/orders-test.lisp")))
+    (is (= 1 exit-code))
+    (is (equal '("orders.lisp" "orders-test.lisp") (scoped-nesting-paths stdout)))))
+
+(test main-cli-flags-win-over-path-scoped-overrides
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json"
+             "--config" (fixture-path "scoped/clint.json")
+             "--max-nesting-depth" "5"
+             (fixture-path "scoped/tests/orders-test.lisp")))
+    (is (= 1 exit-code))
+    (is (equal '("orders-test.lisp") (scoped-nesting-paths stdout)))))
+
+(test main-applies-path-scoped-fail-on
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--format" "json"
+             "--config" (fixture-path "scoped/clint.json")
+             (fixture-path "scoped/legacy/old-orders.lisp")))
+    ;; Reported, but legacy/ never fails the run.
+    (is (= 0 exit-code))
+    (is (equal '("old-orders.lisp") (scoped-nesting-paths stdout))))
+  (multiple-value-bind (exit-code)
+      (run-main-captured
+       (list "--config" (fixture-path "scoped/clint.json")
+             (fixture-path "scoped/legacy/old-orders.lisp")
+             (fixture-path "scoped/src/orders.lisp")))
+    (is (= 1 exit-code))))
+
+(test main-accepts-tests-profile
+  (multiple-value-bind (exit-code stdout)
+      (run-main-captured
+       (list "--profile" "tests" (fixture-path "scoped/src/orders.lisp")))
+    (is (= 0 exit-code))
+    (is (string= "" stdout))))
+
+;;; Baselines
+
+(defun call-with-baseline-sandbox (thunk)
+  "Call THUNK with a fresh directory holding a copy of summary/ranking.lisp."
+  (let ((directory (uiop:ensure-directory-pathname
+                    (merge-pathnames (format nil "clint-baseline-~36R/" (random (expt 36 8)))
+                                     (uiop:temporary-directory)))))
+    (ensure-directories-exist directory)
+    (unwind-protect
+         (progn
+           (uiop:copy-file (fixture-path "summary/ranking.lisp")
+                           (merge-pathnames "ranking.lisp" directory))
+           (funcall thunk directory))
+      (uiop:delete-directory-tree directory :validate t))))
+
+(defun sandbox-file (directory name)
+  (namestring (merge-pathnames name directory)))
+
+(defun edit-sandbox-source (directory function)
+  "Replace ranking.lisp in DIRECTORY with FUNCTION applied to its text."
+  (let* ((path (sandbox-file directory "ranking.lisp"))
+         (text (uiop:read-file-string path)))
+    (with-open-file (stream path :direction :output :if-exists :supersede)
+      (write-string (funcall function text) stream))))
+
+(defun run-with-baseline (directory &rest extra)
+  (run-main-captured (append (list "--baseline" (sandbox-file directory "baseline.json"))
+                             extra
+                             (list (sandbox-file directory "ranking.lisp")))))
+
+(test main-writes-and-applies-a-baseline
+  (call-with-baseline-sandbox
+   (lambda (directory)
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-main-captured (list "--write-baseline" (sandbox-file directory "baseline.json")
+                                  (sandbox-file directory "ranking.lisp")))
+       (is (= 0 exit-code))
+       (is (string= "" stdout))
+       (is (search "wrote a baseline of 5 findings" stderr)))
+     (let* ((baseline (parse-json-output
+                       (uiop:read-file-string (sandbox-file directory "baseline.json"))))
+            (first-entry (first (clint::json-array-items
+                                 (json-object-field baseline "findings")))))
+       (is (equal 1 (json-object-field baseline "version")))
+       (is (equal "ranking.lisp" (json-object-field first-entry "path"))))
+     (multiple-value-bind (exit-code stdout stderr) (run-with-baseline directory)
+       (is (= 0 exit-code))
+       (is (string= "" stdout))
+       (is (search "5 known findings in baseline" stderr))))))
+
+(test main-baseline-ignores-moved-code
+  (call-with-baseline-sandbox
+   (lambda (directory)
+     (run-main-captured (list "--write-baseline" (sandbox-file directory "baseline.json")
+                              (sandbox-file directory "ranking.lisp")))
+     (edit-sandbox-source directory
+                          (lambda (text)
+                            (format nil ";;; Moved down by a header.~%~%~%~A" text)))
+     (is (= 0 (run-with-baseline directory))))))
+
+(test main-baseline-reports-new-findings
+  (call-with-baseline-sandbox
+   (lambda (directory)
+     (run-main-captured (list "--write-baseline" (sandbox-file directory "baseline.json")
+                              (sandbox-file directory "ranking.lisp")))
+     (edit-sandbox-source directory
+                          (lambda (text)
+                            (format nil "~A~%(defun another-warning (value)~%  (render (finalize (normalize (trim value)))))~%"
+                                    text)))
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-with-baseline directory "--format" "json")
+       (let ((items (json-output-items stdout)))
+         (is (= 1 exit-code))
+         (is (= 1 (length items)))
+         (is (equal "another-warning" (json-object-field (first items) "definition_name")))
+         (is (search "5 known findings" stderr)))))))
+
+(test main-baseline-reports-worse-severity
+  (call-with-baseline-sandbox
+   (lambda (directory)
+     (run-main-captured (list "--write-baseline" (sandbox-file directory "baseline.json")
+                              (sandbox-file directory "ranking.lisp")))
+     ;; one-warning's call chain grows: still one finding, but now
+     ;; nesting-depth errors too.
+     (edit-sandbox-source directory
+                          (lambda (text)
+                            (let ((old "(render (finalize (normalize (trim value)))))")
+                                  (position (search "(defun one-warning" text)))
+                              (concatenate 'string
+                                           (subseq text 0 position)
+                                           (substitute-string-once
+                                            (subseq text position) old
+                                            "(a (b (c (d (e (f (g (h value)))))))))")))))
+     (multiple-value-bind (exit-code stdout) (run-with-baseline directory "--format" "json")
+       (is (= 1 exit-code))
+       (is (find "error" (json-output-items stdout)
+                 :test #'equal
+                 :key (lambda (item) (json-object-field item "severity"))))))))
+
+(defun substitute-string-once (text old new)
+  (let ((position (search old text)))
+    (concatenate 'string (subseq text 0 position) new
+                 (subseq text (+ position (length old))))))
+
+(test main-rejects-bad-baseline-usage
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured (list "--baseline" (fixture-path "config/invalid/bad-baseline.json")
+                               (fixture-path "summary/ranking.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "count must be a positive integer" stderr)))
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured (list "--baseline" "a.json" "--write-baseline" "b.json"
+                               (fixture-path "summary/ranking.lisp")))
+    (is (= 2 exit-code))
+    (is (string= "" stdout))
+    (is (search "use either --baseline or --write-baseline" stderr))))
 
 (test main-rejects-missing-explicit-config
   (multiple-value-bind (exit-code stdout stderr)
@@ -1061,9 +1400,9 @@
     (is (= 1 (length diagnostics)))
     (is (not (null diagnostic)))
     (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
-    (is (= 7 (clint/analyzer:source-span-start-line span)))
-    (is (= 15 (clint/analyzer:source-span-start-column span)))
-    (is (equal '(:depth 6)
+    (is (= 8 (clint/analyzer:source-span-start-line span)))
+    (is (= 17 (clint/analyzer:source-span-start-column span)))
+    (is (equal '(:depth 6 :deepest 6 :locations 1)
                (clint/analyzer:analysis-diagnostic-measured diagnostic)))
     (is (equal '(:warning 5 :error 7)
                (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
@@ -1079,12 +1418,89 @@
     (is (= 1 (length diagnostics)))
     (is (not (null diagnostic)))
     (is (eq :warning (clint/analyzer:analysis-diagnostic-severity diagnostic)))
-    (is (= 6 (clint/analyzer:source-span-start-line span)))
-    (is (= 13 (clint/analyzer:source-span-start-column span)))
-    (is (equal '(:depth 5)
+    (is (= 7 (clint/analyzer:source-span-start-line span)))
+    (is (= 15 (clint/analyzer:source-span-start-column span)))
+    (is (equal '(:depth 5 :deepest 6 :locations 1)
                (clint/analyzer:analysis-diagnostic-measured diagnostic)))
     (is (equal '(:warning 4 :error 6)
                (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
+
+(defun strict-nesting-diagnostics (relative-path)
+  (diagnostics-for-rule
+   "nesting-depth"
+   (clint/analyzer:analysis-result-diagnostics
+    (clint/analyzer:analyze-file (fixture-path relative-path)
+                                 :nesting-depth-warning-threshold 4
+                                 :nesting-depth-error-threshold 6))))
+
+(test analyzer-entrypoint-discounts-wrapper-and-binding-forms
+  ;; Eleven wrapper and binding forms deep, but only two levels of logic.
+  (is (null (strict-nesting-diagnostics "clean/wrapper-forms.lisp"))))
+
+(test analyzer-entrypoint-does-not-count-markup-as-nesting
+  (is (null (strict-nesting-diagnostics "clean/markup-nesting.lisp"))))
+
+(test analyzer-entrypoint-counts-logic-inside-markup
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/markup-logic-nesting.lisp")))
+         (diagnostics (diagnostics-for-rule
+                       "nesting-depth"
+                       (clint/analyzer:analysis-result-diagnostics result))))
+    (is (not (null diagnostics)))
+    (is (equal "markup-logic-page"
+               (clint/analyzer:analysis-diagnostic-definition-name
+                (first diagnostics))))))
+
+(defun nesting-diagnostics-for-string (source warning-threshold error-threshold)
+  (let ((index (clint/analyzer::build-source-index source)))
+    (clint/analyzer::nesting-depth-diagnostics-for-forms
+     "inline"
+     index
+     (clint/analyzer::parse-top-level-forms "inline" index source)
+     warning-threshold
+     error-threshold)))
+
+(test analyzer-entrypoint-walks-every-binding-and-local-function
+  ;; The local function body sits one level down, so g's body reaches depth 5.
+  ;; Before the nesting rework the first binding of LABELS/LET was skipped.
+  (let ((diagnostics (nesting-diagnostics-for-string
+                      "(defun f () (labels ((g () (a (b (c (d 1)))))) (g)))"
+                      4 6)))
+    (is (= 1 (length diagnostics)))
+    (is (equal '(:depth 5 :deepest 5 :locations 1)
+               (clint/analyzer:analysis-diagnostic-measured
+                (first diagnostics))))))
+
+(test analyzer-entrypoint-collapses-nesting-findings-per-definition
+  ;; Four sibling branches each cross the warning threshold, and one of them
+  ;; goes on to cross the error threshold: one warning and one error remain.
+  (let* ((diagnostics (diagnostics-for-rule
+                       "nesting-depth"
+                       (clint/analyzer:analysis-result-diagnostics
+                        (clint/analyzer:analyze-file
+                         (fixture-path "findings/nesting-collapse.lisp")))))
+         (warning (find :warning diagnostics
+                        :key #'clint/analyzer:analysis-diagnostic-severity))
+         (error-diagnostic (find :error diagnostics
+                                 :key #'clint/analyzer:analysis-diagnostic-severity)))
+    (is (= 2 (length diagnostics)))
+    (is (equal '(:depth 6 :deepest 8 :locations 4)
+               (clint/analyzer:analysis-diagnostic-measured warning)))
+    (is (search "4 forms in this definition cross the threshold, at lines 6, 7, 8, 9."
+                (clint/analyzer:analysis-diagnostic-explanation warning)))
+    (is (search "Deepest path (8 levels): when > dolist > case > when > if > render > format > string-upcase."
+                (clint/analyzer:analysis-diagnostic-explanation warning)))
+    (is (equal '(:depth 8 :deepest 8 :locations 1)
+               (clint/analyzer:analysis-diagnostic-measured error-diagnostic)))
+    (is (search "flatten the nested conditionals"
+                (clint/analyzer:analysis-diagnostic-suggestion warning)))))
+
+(test analyzer-entrypoint-suggests-naming-an-inner-lambda
+  (let ((diagnostic (first (nesting-diagnostics-for-string
+                            "(defun f (xs) (when xs (mapcar (lambda (x) (a (b (c x)))) xs)))"
+                            4 6))))
+    (is (search "give the inner LAMBDA"
+                (clint/analyzer:analysis-diagnostic-suggestion diagnostic)))))
 
 (test analyzer-entrypoint-escalates-nesting-depth-to-error
   (let* ((result (clint/analyzer:analyze-file

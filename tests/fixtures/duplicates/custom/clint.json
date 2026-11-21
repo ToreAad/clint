@@ -1,0 +1,13 @@
+{
+  "rules": {
+    "duplicate-definition": {
+      "definers": {
+        "define-tab": {"namespace": "tab"},
+        "define-route": {
+          "namespace": "route",
+          "key": [{"arg": 2, "keyword": "method", "default": "get"}, 1]
+        }
+      }
+    }
+  }
+}

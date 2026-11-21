@@ -11,6 +11,16 @@
    #:analysis-result-diagnostics
    #:analysis-result-parse-failed-p
    #:analysis-result-failure-type
+   #:analysis-result-definitions
+
+   #:definition-record
+   #:definition-record-path
+   #:definition-record-namespace
+   #:definition-record-key
+   #:definition-record-label
+   #:definition-record-span
+   #:definer
+   #:make-definer
 
    #:parsed-form
    #:parsed-form-p
@@ -39,4 +49,5 @@
    #:analysis-diagnostic-suggestion
    #:analysis-diagnostic-measured
    #:analysis-diagnostic-threshold
-   #:analysis-diagnostic-failure-type))
+   #:analysis-diagnostic-failure-type
+   #:analysis-diagnostic-locations))

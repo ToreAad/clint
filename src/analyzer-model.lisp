@@ -22,14 +22,16 @@
   suggestion
   measured
   threshold
-  failure-type)
+  failure-type
+  locations)
 
 (defstruct analysis-result
   path
   forms
   diagnostics
   parse-failed-p
-  failure-type)
+  failure-type
+  definitions)
 
 (defstruct (source-index
             (:constructor %make-source-index (content line-starts)))
