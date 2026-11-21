@@ -1,0 +1,35 @@
+#+TITLE: 019 Count test-framework forms like definitions and wrappers
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Improve clint signal density and repo adoption workflows
+:DEPENDS: 016
+:CREATED: [2026-11-21 Sat]
+:END:
+
+* Goal
+Nesting depth in test files reflects the logic being checked, not the test
+framework's forms around it.
+
+* Scope
+- FiveAM's =test= is a definition, like =defun=, but it counts as a level:
+  paths start =test > is > ...= where a =defun= body would start at its
+  first form. Treat definition-like test macros (FiveAM =test=, =def-test=;
+  others such as Parachute =define-test=, rove =deftest=) as roots.
+- Evaluate whether assertion forms (=is=, =signals=, =finishes=, =true=,
+  =false=) should add no level, the way 016 discounts wrappers: =(is (equal
+  a (f b)))= is one check, but today =is= costs a level.
+- Or make the lists configurable (per path, via 014's config), with these
+  as defaults; decide and document in docs/analyzer-contract.md.
+
+* Acceptance criteria
+- On green-stuff's =tests/=, nesting findings that exist only because of
+  =test= and =is= go away; deep logic inside a test is still flagged.
+- Fixtures cover a FiveAM test that is clean and one that is genuinely deep.
+
+* Evidence
+- 2026-11-21, green-stuff =tests/= (clint =385489a=): 105 findings, 27
+  nesting-depth (1 error, 26 warnings), 78 inline-call-chain. 23 of the 27
+  nesting paths go through =test= and =is=, e.g. =test > is > not > search
+  > system-prompt-addendum > main-session= (6 levels for one negated
+  search) or =test > is > wait-until > lambda > not > agent-busy-p=. The
+  equivalent code in a =defun= would be two levels shallower and pass.
