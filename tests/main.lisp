@@ -1451,6 +1451,27 @@
                (clint/analyzer:analysis-diagnostic-definition-name
                 (first diagnostics))))))
 
+(test analyzer-entrypoint-treats-test-definitions-and-assertions-as-roots
+  ;; FiveAM, Parachute and rove definitions, assertions and TESTING groups:
+  ;; at most four levels of logic, so clean under strict.
+  (is (null (strict-nesting-diagnostics "clean/test-framework-forms.lisp"))))
+
+(test analyzer-entrypoint-counts-logic-inside-test-definitions
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "findings/test-framework-deep-logic.lisp")))
+         (diagnostics (diagnostics-for-rule
+                       "nesting-depth"
+                       (clint/analyzer:analysis-result-diagnostics result)))
+         (error-diagnostic (find :error diagnostics
+                                 :key #'clint/analyzer:analysis-diagnostic-severity)))
+    (is (= 2 (length diagnostics)))
+    (is (not (null error-diagnostic)))
+    (is (= 9 (getf (clint/analyzer:analysis-diagnostic-measured error-diagnostic)
+                   :deepest)))
+    (is (search "(9 levels): every > lambda > when > some > lambda > and"
+                (clint/analyzer:analysis-diagnostic-explanation
+                 error-diagnostic)))))
+
 (defun nesting-diagnostics-for-string (source warning-threshold error-threshold)
   (let ((index (clint/analyzer::build-source-index source)))
     (clint/analyzer::nesting-depth-diagnostics-for-forms
@@ -1466,6 +1487,24 @@
   (let ((diagnostics (nesting-diagnostics-for-string
                       "(defun f () (labels ((g () (a (b (c (d 1)))))) (g)))"
                       4 6)))
+    (is (= 1 (length diagnostics)))
+    (is (equal '(:depth 5 :deepest 5 :locations 1)
+               (clint/analyzer:analysis-diagnostic-measured
+                (first diagnostics))))))
+
+(test analyzer-entrypoint-measures-test-bodies-like-defun-bodies
+  ;; The same four levels of logic pass in a DEFUN and in a TEST with IS.
+  (is (null (nesting-diagnostics-for-string
+             "(defun f () (a (b (c (d 1)))))" 4 6)))
+  (is (null (nesting-diagnostics-for-string
+             "(test f (is (a (b (c (d 1))))))" 4 6)))
+  (is (null (nesting-diagnostics-for-string
+             "(def-test f (:suite s) (is (a (b (c (d 1))))))" 4 6)))
+  (is (null (nesting-diagnostics-for-string
+             "(define-test f :parent s (true (a (b (c (d 1))))))" 4 6)))
+  ;; A form named TEST without a definition name is an ordinary call.
+  (let ((diagnostics (nesting-diagnostics-for-string
+                      "(defun f () (test \"x\" (a (b (c (d 1))))))" 4 6)))
     (is (= 1 (length diagnostics)))
     (is (equal '(:depth 5 :deepest 5 :locations 1)
                (clint/analyzer:analysis-diagnostic-measured
@@ -1667,6 +1706,8 @@
   (is (probe-file (fixture-path "clean/macro-heavy-skip.lisp")))
   (is (probe-file (fixture-path "clean/multiple-forms.lisp")))
   (is (probe-file (fixture-path "clean/quoted-nesting-skip.lisp")))
+  (is (probe-file (fixture-path "clean/test-framework-forms.lisp")))
+  (is (probe-file (fixture-path "findings/test-framework-deep-logic.lisp")))
   (is (probe-file (fixture-path "input-selection/discovered/root-dense.lisp")))
   (is (probe-file (fixture-path "input-selection/discovered/nested/inline.lisp")))
   (is (probe-file (fixture-path "input-selection/discovered/selection-system.asd")))

@@ -2,8 +2,9 @@
 
 ;;; Nesting depth measures logical structure: conditionals, loops, lambdas
 ;;; and calls each add a level. Forms that only bind or wrap a body add no
-;;; level (LET, HANDLER-CASE, WITH-* macros, ...), and positions that are
-;;; not forms at all (lambda lists, binding pairs, clause keys, LOOP
+;;; level (LET, HANDLER-CASE, WITH-* macros, ...), test definitions are roots
+;;; like DEFUN and assertions add no level (backlog 019), and positions that
+;;; are not forms at all (lambda lists, binding pairs, clause keys, LOOP
 ;;; destructuring patterns) are never counted as calls. See
 ;;; docs/analyzer-contract.md, "Nesting depth".
 
@@ -15,6 +16,19 @@
     "PROGN" "PROG1" "PROG2" "MULTIPLE-VALUE-PROG1" "LOCALLY"
     "BLOCK" "CATCH" "TAGBODY" "EVAL-WHEN" "THE")
   "Forms that bind or wrap a body without adding a level of logic.")
+
+(defparameter +test-definition-form-names+
+  '("TEST" "DEF-TEST"                   ; FiveAM
+    "DEFINE-TEST"                       ; Parachute, lisp-unit
+    "DEFTEST")                          ; rove, prove
+  "Test-framework definitions: roots like DEFUN, whose body starts at depth 0.")
+
+(defparameter +assertion-form-names+
+  '("IS" "IS-TRUE" "IS-FALSE" "IS-EVERY" "SIGNALS" "FINISHES" ; FiveAM
+    "ISNT" "IS-VALUES" "ISNT-VALUES" "TRUE" "FALSE" "OF-TYPE"  ; Parachute
+    "FINISH" "FAIL"
+    "OK" "NG" "OUTPUTS" "EXPANDS" "TESTING")                  ; rove
+  "Test-framework assertion and grouping forms: one check, no level of logic.")
 
 (defparameter +never-walked-form-names+
   '("QUOTE" "QUASIQUOTE" "DECLARE")
@@ -40,6 +54,27 @@
   (let ((head (cst-head-symbol cst)))
     (and head (keywordp head))))
 
+(defun name-in-list-p (cst names)
+  (let ((name (cst-head-name cst)))
+    (and name (member name names :test #'string=))))
+
+(defun definition-name-cst-p (cst)
+  "A test name: a non-keyword symbol, or a list headed by one, as in
+FiveAM's (name :suite suite)."
+  (let ((raw (cst:raw cst)))
+    (or (and raw (symbolp raw) (not (keywordp raw)))
+        (and (cst-list-p cst)
+             (let ((head (cst-head-symbol cst)))
+               (and head (not (keywordp head))))))))
+
+(defun test-definition-cst-p (cst)
+  (and (name-in-list-p cst +test-definition-form-names+)
+       (let ((name (second (cst-elements cst))))
+         (and name (definition-name-cst-p name)))))
+
+(defun assertion-cst-p (cst)
+  (name-in-list-p cst +assertion-form-names+))
+
 (defun wrapper-cst-p (cst)
   (let ((name (cst-head-name cst)))
     (and name
@@ -50,6 +85,8 @@
   "1 if CST adds a level of nesting, else 0."
   (if (and (cst-head-symbol cst)
            (not (function-like-definition-cst-p cst))
+           (not (test-definition-cst-p cst))
+           (not (assertion-cst-p cst))
            (not (wrapper-cst-p cst))
            (not (markup-cst-p cst)))
       1
@@ -129,6 +166,24 @@ walk the forms inside it without counting the spec itself."
                                 (list spec))
                             (cddr elements)))))
 
+(defun skip-keyword-options (csts)
+  "Drop leading :KEY VALUE pairs, as in Parachute's (define-test name
+:parent suite body...)."
+  (loop while (and (rest csts)
+                   (keywordp (cst:raw (first csts))))
+        do (setf csts (cddr csts)))
+  csts)
+
+(defun test-definition-children (cst)
+  "The body of a test definition: after its name, DEF-TEST's option list and
+any leading keyword options. A docstring is an atom and is never walked."
+  (let ((elements (cst-elements cst)))
+    (plain-children
+     (skip-keyword-options
+      (if (string= (cst-head-name cst) "DEF-TEST")
+          (cdddr elements)
+          (cddr elements))))))
+
 (defun function-form-children (elements)
   (let ((target (second elements)))
     (when (string= (cst-head-name target) "LAMBDA")
@@ -187,6 +242,8 @@ walk the forms inside it without counting the spec itself."
            '())
           ((function-like-definition-cst-p cst)
            (plain-children (definition-body-csts cst)))
+          ((test-definition-cst-p cst)
+           (test-definition-children cst))
           ((null name)
            (plain-children elements))
           ((member name +never-walked-form-names+ :test #'string=)

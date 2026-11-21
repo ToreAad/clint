@@ -37,13 +37,16 @@ This task establishes package layout, documentation, and fixture paths only. It 
 
 Those behaviors belong to later implementation tasks once the contract above is fixed.
 
-## Nesting Depth (revised 2026-11-20)
+## Nesting Depth (revised 2026-11-20, 2026-11-21)
 
-This deliberately changes how `nesting-depth` measures depth; see backlog items 016 and 018. Depth now reflects logic, not the forms idiomatic Lisp wraps around a body.
+This deliberately changes how `nesting-depth` measures depth; see backlog items 016, 018 and 019. Depth now reflects logic, not the forms idiomatic Lisp wraps around a body.
 
 - A form adds one level when it is a conditional, loop, `lambda`, a local function definition in `flet`/`labels`/`macrolet`, or any other symbol-headed form, including ordinary function calls and unknown macros.
 - Wrapper and binding forms add no level: `let`, `let*`, `flet`, `labels`, `macrolet`, `symbol-macrolet`, `destructuring-bind`, `multiple-value-bind`, `handler-case`, `handler-bind`, `restart-case`, `restart-bind`, `ignore-errors`, `unwind-protect`, `progn`, `prog1`, `prog2`, `multiple-value-prog1`, `locally`, `block`, `catch`, `tagbody`, `eval-when`, `the`, and every macro whose name starts with `with-`. The forms inside them are walked as usual.
 - Markup adds no level: a form headed by a keyword (`(:div ...)`, `(:button.link ...)`, as in Spinneret or CL-WHO) counts zero. Lisp forms inside markup (`dolist`, `when`, calls) still count.
+- Test definitions are roots, like `defun`: `test` and `def-test` (FiveAM), `define-test` (Parachute, lisp-unit) and `deftest` (rove, prove) add no level, and their body starts at depth 0. The test name (a symbol, or a list headed by one such as FiveAM's `(name :suite suite)`), `def-test`'s option list and leading `:key value` options (Parachute's `:parent suite`) are not walked. A form with one of these names whose second element is not a name, such as `(test "x" ...)`, is an ordinary call.
+- Assertion and grouping forms add no level: `is`, `is-true`, `is-false`, `is-every`, `signals`, `finishes` (FiveAM), `isnt`, `is-values`, `isnt-values`, `true`, `false`, `of-type`, `finish`, `fail` (Parachute), `ok`, `ng`, `outputs`, `expands`, `testing` (rove). `(is (equal a (f b)))` is two levels, as `(equal a (f b))` is in a `defun`. The forms inside are walked as usual, so deep logic in a test is still flagged.
+- Test and assertion forms are recognized by symbol name in any package, like `with-*` macros, so they apply wherever they appear, not only in test files. The lists are built in, not configurable: a misread name costs at most one level, and test files that need more room use the `tests` profile through path-scoped config. Measurements are in `backlog/019-test-framework-forms.org`.
 - Positions that are not forms are not walked as forms: lambda lists, binding pairs (only their init forms are walked), `cond`/`case`/`typecase`/`handler-case`/`restart-case` clause keys, `dolist`/`dotimes` variables, `do` variables, the spec list of a `with-*` macro (its forms are walked), and `loop` destructuring patterns after `for`, `as`, `with`, `using` and `into`.
 - Quoted and quasiquoted data and `declare` forms are not walked.
 - Default thresholds are unchanged (warning above 5, error above 7). Measured on clint, spectacl and green-stuff, the rework alone removes most nesting findings while keeping deep logic flagged; the numbers are in `backlog/016-discount-wrapper-forms.org`.

@@ -27,7 +27,7 @@ Built-in profiles:
 
 The shipped product default is the `default` profile.
 
-`nesting-depth` counts levels of logic: conditionals, loops, lambdas and calls. Forms that only bind or wrap a body (`let`, `handler-case`, `unwind-protect`, `with-*` macros, ...) and keyword-headed markup forms (`(:div ...)` in Spinneret or CL-WHO) add no level, and binding pairs, lambda lists and clause keys are never counted as calls. The exact rules are in `docs/analyzer-contract.md`, "Nesting Depth".
+`nesting-depth` counts levels of logic: conditionals, loops, lambdas and calls. Forms that only bind or wrap a body (`let`, `handler-case`, `unwind-protect`, `with-*` macros, ...), keyword-headed markup forms (`(:div ...)` in Spinneret or CL-WHO), and test-framework definitions and assertions (FiveAM `test` and `is`, Parachute `define-test`, rove `deftest` and `ok`, ...) add no level, and binding pairs, lambda lists and clause keys are never counted as calls. The exact rules are in `docs/analyzer-contract.md`, "Nesting Depth".
 
 Each top-level definition gets at most one `nesting-depth` warning and one error, at the first form that crosses the threshold. The text output adds a `detail:` line with the other crossing lines and the deepest path, and a `suggestion:` line with a concrete refactoring:
 
