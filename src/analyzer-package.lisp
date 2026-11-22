@@ -45,6 +45,7 @@
    #:analysis-diagnostic-rule-id
    #:analysis-diagnostic-message
    #:analysis-diagnostic-definition-name
+   #:analysis-diagnostic-in-test-definition-p
    #:analysis-diagnostic-explanation
    #:analysis-diagnostic-suggestion
    #:analysis-diagnostic-measured

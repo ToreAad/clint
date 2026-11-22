@@ -18,6 +18,7 @@
   message
   definition-name
   definition-span
+  in-test-definition-p
   explanation
   suggestion
   measured

@@ -116,7 +116,8 @@
 
 (defstruct definition-context
   name
-  span)
+  span
+  test-p)
 
 (defparameter +ordinary-structural-head-symbols+
   (list 'block
@@ -238,10 +239,18 @@ FiveAM's (name :suite suite)."
              (let ((head (cst-head-symbol cst)))
                (and head (not (keywordp head))))))))
 
+(defun string-test-name-p (definition-cst name-cst)
+  "Parachute's DEFINE-TEST and prove's DEFTEST also take string names.
+FiveAM's TEST and DEF-TEST do not, so (test \"x\" ...) stays a call."
+  (and (stringp (cst:raw name-cst))
+       (name-in-list-p definition-cst '("DEFINE-TEST" "DEFTEST"))))
+
 (defun test-definition-cst-p (cst)
   (and (name-in-list-p cst +test-definition-form-names+)
        (let ((name (second (cst-elements cst))))
-         (and name (definition-name-cst-p name)))))
+         (and name
+              (or (definition-name-cst-p name)
+                  (string-test-name-p cst name))))))
 
 (defun definition-name-raw (definition-cst)
   (let ((elements (cst-elements definition-cst)))
@@ -261,13 +270,14 @@ FiveAM's (name :suite suite)."
 (defun definition-context-for-cst (source-index cst)
   "The definition a top-level CST establishes for the findings inside it:
 DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
-  (flet ((context (raw-name)
+  (flet ((context (raw-name &optional test-p)
            (make-definition-context :name (definition-name-string raw-name)
-                                    :span (cst-span source-index cst))))
+                                    :span (cst-span source-index cst)
+                                    :test-p test-p)))
     (cond ((function-like-definition-cst-p cst)
            (context (definition-name-raw cst)))
           ((test-definition-cst-p cst)
-           (context (test-definition-name-raw cst))))))
+           (context (test-definition-name-raw cst) t)))))
 
 (defun definition-lambda-list-index (definition-cst)
   (let* ((elements (cst-elements definition-cst))
@@ -354,6 +364,8 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
                          (definition-context-name definition-context))
    :definition-span (and definition-context
                          (definition-context-span definition-context))
+   :in-test-definition-p (and definition-context
+                              (definition-context-test-p definition-context))
    :explanation nil
    :suggestion nil
    :measured (list :lines measured-lines)
@@ -373,6 +385,8 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
                          (definition-context-name definition-context))
    :definition-span (and definition-context
                          (definition-context-span definition-context))
+   :in-test-definition-p (and definition-context
+                              (definition-context-test-p definition-context))
    :explanation nil
    :suggestion nil
    :measured (list :depth measured-depth)
@@ -398,6 +412,8 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
                          (definition-context-name definition-context))
    :definition-span (and definition-context
                          (definition-context-span definition-context))
+   :in-test-definition-p (and definition-context
+                              (definition-context-test-p definition-context))
    :explanation nil
    :suggestion nil
    :measured (list :lines measured-lines :forms measured-forms)
@@ -416,6 +432,8 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
                          (definition-context-name definition-context))
    :definition-span (and definition-context
                          (definition-context-span definition-context))
+   :in-test-definition-p (and definition-context
+                              (definition-context-test-p definition-context))
    :explanation nil
    :suggestion nil
    :measured (list :depth measured-depth)

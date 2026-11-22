@@ -104,13 +104,19 @@
 
 ;;; Filtering
 
-(defun unnamed-baseline-key (key)
-  "KEY with its definition name blanked, as baselines recorded findings
-outside any definition."
-  (append (butlast key) (list "")))
+(defun exact-baseline-key (entry)
+  (cdr entry))
+
+(defun unnamed-baseline-key (entry)
+  "The (diagnostic . key) ENTRY's key with its definition name blanked, as
+baselines recorded findings inside a test before backlog 020 named them.
+NIL for any other finding: a defun's findings always carried its name, so an
+empty-name entry never stands for them."
+  (when (clint/analyzer:analysis-diagnostic-in-test-definition-p (car entry))
+    (append (butlast (cdr entry)) (list ""))))
 
 (defun take-baseline-count (remaining key)
-  (when (plusp (gethash key remaining 0))
+  (when (and key (plusp (gethash key remaining 0)))
     (decf (gethash key remaining))
     t))
 
@@ -118,17 +124,17 @@ outside any definition."
   "The (diagnostic . key) ENTRIES whose key, through KEY-FUNCTION, has no
 count left in REMAINING. Each entry that does have one uses it up."
   (loop for entry in entries
-        for key = (funcall key-function (cdr entry))
+        for key = (funcall key-function entry)
         unless (take-baseline-count remaining key)
           collect entry))
 
 (defun diagnostics-beyond-baseline (diagnostics baseline-path)
   "The DIAGNOSTICS the baseline does not account for, and how many it did.
 For each identity the first COUNT diagnostics (in sorted order) are known.
-Exact identities are matched first. A named finding left over may then use
-an entry with an empty definition name for the same file, rule and
-severity: baselines written before a form gained a name (test definitions,
-backlog 020) recorded its findings that way. Either way a baseline never
+Exact identities are matched first. A finding inside a test definition left
+over may then use an entry with an empty definition name for the same file,
+rule and severity: baselines written before test definitions named their
+findings (backlog 020) recorded them that way. Either way a baseline never
 accounts for more findings per file, rule and severity than it records."
   (let ((remaining (make-hash-table :test #'equal))
         (directory (baseline-directory baseline-path)))
@@ -138,7 +144,8 @@ accounts for more findings per file, rule and severity than it records."
                         collect (cons diagnostic
                                       (diagnostic-baseline-key diagnostic
                                                                directory))))
-           (unmatched (entries-beyond-baseline keyed remaining #'identity))
+           (unmatched (entries-beyond-baseline keyed remaining
+                                               #'exact-baseline-key))
            (beyond (entries-beyond-baseline unmatched remaining
                                             #'unnamed-baseline-key)))
       (values (mapcar #'car beyond)
