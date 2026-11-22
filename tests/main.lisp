@@ -1213,11 +1213,52 @@
                                (json-object-field item "definition_name")))
                       items))))))))
 
+(test main-baseline-keeps-unnamed-entries-from-defun-findings
+  ;; Only findings inside a test may use an empty-name entry. Entries left
+  ;; by a top-level form outside any definition do not hide a defun's.
+  (call-with-baseline-sandbox
+   (lambda (directory)
+     (let ((test-source (uiop:read-file-string
+                         (fixture-path "findings/test-framework-deep-logic.lisp")))
+           (baseline (sandbox-file directory "baseline.json")))
+       (edit-sandbox-source
+        directory
+        (constantly (substitute-all test-source
+                                    "(test every-order-has-a-priced-line"
+                                    "(progn")))
+       (run-main-captured (list "--write-baseline" baseline
+                                (sandbox-file directory "ranking.lisp")))
+       (let ((entries (clint::json-array-items
+                       (json-object-field
+                        (parse-json-output (uiop:read-file-string baseline))
+                        "findings"))))
+         (is (plusp (length entries)))
+         (is (every (lambda (entry)
+                      (equal "" (json-object-field entry "definition_name")))
+                    entries)))
+       (edit-sandbox-source
+        directory
+        (constantly (substitute-all test-source
+                                    "(test every-order-has-a-priced-line"
+                                    "(defun every-order-has-a-priced-line ()")))
+       (multiple-value-bind (exit-code stdout stderr)
+           (run-with-baseline directory "--format" "json")
+         (let ((items (json-output-items stdout)))
+           (is (= 1 exit-code))
+           (is (plusp (length items)))
+           (is (every (lambda (item)
+                        (equal "every-order-has-a-priced-line"
+                               (json-object-field item "definition_name")))
+                      items))
+           (is (null (search "known finding" stderr)))))))))
+
 (defun substitute-all (text old new)
-  (loop for position = (search old text)
+  (loop with start = 0
+        for position = (search old text :start2 start)
         while position
         do (setf text (concatenate 'string (subseq text 0 position) new
-                                   (subseq text (+ position (length old)))))
+                                   (subseq text (+ position (length old))))
+                 start (+ position (length new)))
         finally (return text)))
 
 (defun substitute-string-once (text old new)
@@ -1569,6 +1610,9 @@
              "(def-test f (:suite s) (is (a (b (c (d 1))))))" 4 6)))
   (is (null (nesting-diagnostics-for-string
              "(define-test f :parent s (true (a (b (c (d 1))))))" 4 6)))
+  ;; Parachute and prove also accept string names.
+  (is (null (nesting-diagnostics-for-string
+             "(define-test \"f\" :parent s (true (a (b (c (d 1))))))" 4 6)))
   ;; A form named TEST without a definition name is an ordinary call.
   (let ((diagnostics (nesting-diagnostics-for-string
                       "(defun f () (test \"x\" (a (b (c (d 1))))))" 4 6)))
