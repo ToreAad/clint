@@ -6,3 +6,7 @@ clint.exe
 /clint-debug.exe
 /result
 /result-*
+
+# Local notes and editor-tool state, kept out of the repository
+/.serena/
+/clint-feedback.md

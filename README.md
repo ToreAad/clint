@@ -457,3 +457,7 @@ task debug -- tests\fixtures\clean\minimal.lisp
 - `task build`: build `clint.exe`
 - `task build:debug`: build `clint-debug.exe`
 - `asdf:test-system "clint"`: run the FiveAM suite directly
+
+## Licence
+
+MIT; see `LICENSE`.

@@ -34,6 +34,7 @@ stdenv.mkDerivation {
   meta = {
     description = "Readability-oriented analyzer for Common Lisp source files";
     mainProgram = pname;
+    license = lib.licenses.mit;
     platforms = sbcl.meta.platforms;
   };
 }
