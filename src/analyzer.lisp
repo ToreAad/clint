@@ -16,6 +16,33 @@
                                  nesting-depth-error-threshold
                                  max-branch-lines
                                  max-branch-forms
+                                 max-inline-call-depth
+                                 reader-diagnostics)
+  "The diagnostics for FORMS and a failure type. READER-DIAGNOSTICS, the
+reader errors the parser read past, are kept whatever the rules report."
+  (multiple-value-bind (diagnostics failure-type)
+      (analyze-forms-or-failure source-path
+                                source-index
+                                forms
+                                definition-length-warning-threshold
+                                definition-length-error-threshold
+                                nesting-depth-warning-threshold
+                                nesting-depth-error-threshold
+                                max-branch-lines
+                                max-branch-forms
+                                max-inline-call-depth)
+    (values (if reader-diagnostics
+                (sort-diagnostics (append reader-diagnostics diagnostics))
+                diagnostics)
+            failure-type)))
+
+(defun analyze-forms-or-failure (source-path source-index forms
+                                 definition-length-warning-threshold
+                                 definition-length-error-threshold
+                                 nesting-depth-warning-threshold
+                                 nesting-depth-error-threshold
+                                 max-branch-lines
+                                 max-branch-forms
                                  max-inline-call-depth)
   (handler-case
       (analyze-parsed-forms
@@ -99,7 +126,8 @@ records the duplicate-definition rule compares across files."
                                       nesting-depth-error-threshold
                                       max-branch-lines
                                       max-branch-forms
-                                      max-inline-call-depth)))
+                                      max-inline-call-depth
+                                      diagnostics)))
         (multiple-value-bind (definitions definitions-failure)
             (unless (or parse-failed-p failure-type)
               (file-definitions-or-failure source-path source-index forms

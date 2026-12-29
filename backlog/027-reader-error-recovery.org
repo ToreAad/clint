@@ -1,6 +1,6 @@
 #+TITLE: 027 Keep analyzing a file after an unreadable form
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix the findings of the 2026-12-29 review
 :DEPENDS: 023 025
 :CREATED: [2026-12-29 Tue]
@@ -27,3 +27,39 @@ One form the reader cannot read costs that form, not the file.
 * Evidence
 - 2026-12-29: =#?"hello ${name}"= gives =No dispatch function is defined
   for the character ?= and nothing else for the file.
+
+* Results
+- =parse-top-level-forms= binds a handler that invokes Eclector's =recover=
+  restart for reader errors, keeps the conditions, and returns them as
+  =reader-error= diagnostics next to the forms. =analyze-file= then runs the
+  rules and collects definition records as for any file.
+- Decision: the locked "stop at the first failure" rule now holds only for
+  files that end inside a form. Those stay a single =parse-error=
+  (acceptance criterion), because everything after the missing parenthesis
+  is one misread form.
+- Decision: a recovered error keeps rule id =reader-error=, severity
+  =error= and =failure_type= =reader=, so exit codes and =--fail-on= behave
+  as before. Its message changes, because "unable to analyze file" is no
+  longer true: "unable to read a form due to reader error; the rest of the
+  file was analyzed". Baseline entries do not record the message (they key on
+  path, rule, severity and definition name), so they are unaffected.
+- Decision: errors with the same report text are one diagnostic per file,
+  with "N more like it in this file." in the explanation. Without this a
+  cl-interpol file had one error per =#?= string.
+- Decision: if the input ends inside a form after an error was read past,
+  the result is the old hard failure at the first error. Past 1000 reader
+  errors in a file likewise (a bound on work).
+- Measured 2026-12-30: Eclector's =tools-for-build/release.lisp= (a =#!=
+  line) now reports its reader error and a =definition-length= warning; the
+  other four codebases are unchanged. A JSON file passed by name gets 2
+  =reader-error= diagnostics, this README 1.
+- Changed tests (deliberate contract change):
+  =analyzer-entrypoint-returns-deterministic-reader-diagnostic= and
+  =main-emits-reader-error-json-shape= now expect the recovered form of the
+  diagnostic for =reader-errors/package-marker-without-symbol.lisp=.
+- New tests: =analyzer-keeps-analyzing-after-an-unreadable-form=,
+  =analyzer-reports-each-kind-of-reader-error-once=,
+  =analyzer-gives-up-when-the-file-ends-inside-a-form=. Fixtures
+  =tests/fixtures/reader-errors/unknown-dispatch-then-{nesting,unbalanced}.lisp=.
+  Paths =src/analyzer-parse.lisp=, =src/analyzer.lisp=,
+  =src/analyzer-model.lisp=, recorded 2026-12-30.

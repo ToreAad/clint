@@ -42,7 +42,7 @@ src/routes.lisp:35:37: warning [nesting-depth] form is nested too deeply; consid
 
 `clint` never runs code from the files it reads: a `#.(form)` is read as a placeholder, not evaluated.
 
-Parse, reader, and analyzer-runtime failures are reported as `parse-error`, `reader-error`, or `analyzer-runtime-error` diagnostics for the affected file. Parse- and reader-stage failures stop analysis for that file immediately, while multi-file runs continue for later input files when repository reality allows it.
+Parse, reader, and analyzer-runtime failures are reported as `parse-error`, `reader-error`, or `analyzer-runtime-error` diagnostics for the affected file. A file that ends inside a form (unbalanced parentheses) is one `parse-error` and is not analyzed further. A form the reader cannot read but can read past, such as a `#?"..."` string that needs a reader macro `clint` does not have, is a `reader-error`, and the rest of the file is analyzed as usual; errors of one kind are reported once per file. Multi-file runs continue with the other input files either way.
 
 ### Duplicate definitions
 

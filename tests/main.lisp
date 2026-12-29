@@ -688,7 +688,7 @@
       (is (equal "error" (json-object-field item "severity")))
       (is (equal "reader-error" (json-object-field item "rule_id")))
       (is (equal "reader" (json-object-field item "failure_type")))
-      (is (equal "unable to analyze file due to reader error"
+      (is (equal "unable to read a form due to reader error; the rest of the file was analyzed"
                  (json-object-field item "message")))
       (is (stringp (json-object-field item "explanation"))))))
 
@@ -1757,9 +1757,11 @@
          (diagnostics (clint/analyzer:analysis-result-diagnostics result))
          (diagnostic (first diagnostics))
          (span (clint/analyzer:analysis-diagnostic-span diagnostic)))
-    (is (clint/analyzer:analysis-result-parse-failed-p result))
-    (is (eq :reader (clint/analyzer:analysis-result-failure-type result)))
-    (is (null (clint/analyzer:analysis-result-forms result)))
+    ;; Backlog 027: the reader reads past the error, so the file is not a
+    ;; failed parse; the diagnostic is still a reader failure.
+    (is (not (clint/analyzer:analysis-result-parse-failed-p result)))
+    (is (null (clint/analyzer:analysis-result-failure-type result)))
+    (is (= 1 (length (clint/analyzer:analysis-result-forms result))))
     (is (= 1 (length diagnostics)))
     (is (equal (fixture-namestring
                 "reader-errors/package-marker-without-symbol.lisp")
@@ -1769,12 +1771,58 @@
             (clint/analyzer:analysis-diagnostic-failure-type diagnostic)))
     (is (equal "reader-error"
                (clint/analyzer:analysis-diagnostic-rule-id diagnostic)))
-    (is (equal "unable to analyze file due to reader error"
+    (is (equal "unable to read a form due to reader error; the rest of the file was analyzed"
                (clint/analyzer:analysis-diagnostic-message diagnostic)))
     (is (stringp (clint/analyzer:analysis-diagnostic-explanation diagnostic)))
     (is (not (null span)))
     (is (typep (clint/analyzer:source-span-start-line span) 'integer))
     (is (typep (clint/analyzer:source-span-start-column span) 'integer))))
+
+(test analyzer-keeps-analyzing-after-an-unreadable-form
+  ;; Backlog 027: #?"..." needs a reader macro the analyzer does not have.
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path
+                   "reader-errors/unknown-dispatch-then-nesting.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result)))
+    (is (equal '("reader-error" "nesting-depth")
+               (mapcar #'clint/analyzer:analysis-diagnostic-rule-id
+                       diagnostics)))
+    (is (= 2 (clint/analyzer:source-span-start-line
+              (clint/analyzer:analysis-diagnostic-span (first diagnostics)))))
+    ;; The second #? is the same error: reported with the first.
+    (is (search "dispatch macro character #. 1 more like it in this file."
+                (clint/analyzer:analysis-diagnostic-explanation
+                 (first diagnostics))))
+    (is (equal "after-the-unreadable-form"
+               (clint/analyzer:analysis-diagnostic-definition-name
+                (second diagnostics))))
+    ;; The definitions are still there for duplicate-definition.
+    (is (equal '("greeting" "farewell" "after-the-unreadable-form")
+               (mapcar #'clint/analyzer:definition-record-key
+                       (clint/analyzer:analysis-result-definitions result))))))
+
+(test analyzer-reports-each-kind-of-reader-error-once
+  (is (equal '("reader-error" "reader-error")
+             (rule-ids-for-source "lisp" "(list #?\"a\" #?\"b\" #?\"c\" clint:)"))))
+
+(test analyzer-gives-up-when-the-file-ends-inside-a-form
+  ;; An unbalanced file is one failure, and after an earlier reader error it
+  ;; is that error which is reported: the rest may follow from it.
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path
+                   "reader-errors/unknown-dispatch-then-unbalanced.lisp")))
+         (diagnostics (clint/analyzer:analysis-result-diagnostics result))
+         (diagnostic (first diagnostics)))
+    (is (clint/analyzer:analysis-result-parse-failed-p result))
+    (is (eq :reader (clint/analyzer:analysis-result-failure-type result)))
+    (is (null (clint/analyzer:analysis-result-forms result)))
+    (is (= 1 (length diagnostics)))
+    (is (equal "reader-error"
+               (clint/analyzer:analysis-diagnostic-rule-id diagnostic)))
+    (is (equal "unable to analyze file due to reader error"
+               (clint/analyzer:analysis-diagnostic-message diagnostic)))
+    (is (= 2 (clint/analyzer:source-span-start-line
+              (clint/analyzer:analysis-diagnostic-span diagnostic))))))
 
 (test analyzer-entrypoint-wraps-runtime-failure-into-diagnostic
   (call-with-simulated-analyzer-runtime-failure

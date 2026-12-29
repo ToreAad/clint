@@ -121,14 +121,21 @@ form, or one of the forms inside a COALTON-TOPLEVEL block."
 (defun analysis-failure-parse-stage-p (failure-type)
   (member failure-type '(:parse :reader) :test #'eq))
 
+(defparameter +recovered-reader-error-message+
+  "unable to read a form due to reader error; the rest of the file was analyzed")
+
 (defun make-analysis-failure-diagnostic (path failure-type explanation
-                                         &key span)
+                                         &key span recovered-p)
+  "RECOVERED-P: the reader read past the error and the file was analyzed
+(backlog 027), so the message must not say that it was not."
   (make-analysis-diagnostic
    :path path
    :span span
    :severity :error
    :rule-id (analysis-failure-rule-id failure-type)
-   :message (analysis-failure-message failure-type)
+   :message (if recovered-p
+                +recovered-reader-error-message+
+                (analysis-failure-message failure-type))
    :explanation explanation
    :suggestion nil
    :measured nil
