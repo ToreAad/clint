@@ -135,9 +135,13 @@ RECORD and then read past, unless RECORD returns false."
                            source-index
                            (cst:source result))))
 
+(defun source-package ()
+  (find-package '#:clint/analyzer/source))
+
 (defun collect-top-level-forms (client source-index content end-of-input)
   (with-input-from-string (stream content)
-    (loop with forms = '()
+    (loop with *package* = (source-package)
+          with forms = '()
           for result = (read-next-top-level-form client stream end-of-input)
           until (eq result end-of-input)
           do (push (make-top-level-parsed-form source-index result) forms)

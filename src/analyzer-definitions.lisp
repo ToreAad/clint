@@ -84,7 +84,7 @@ CURRENT-PACKAGE for an unqualified symbol."
         (home (symbol-package symbol)))
     (cond (indicator (string-upcase indicator))
           ((or (null home)
-               (eq home *package*)
+               (eq home (source-package))
                (eq home (find-package "COMMON-LISP")))
            current-package)
           (t (package-name home)))))

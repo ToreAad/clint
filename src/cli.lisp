@@ -148,7 +148,7 @@ enabled for the file the finding is in."
               definitions
               (append definitions
                       (clint/analyzer:analysis-result-definitions result)))))
-    (clint/analyzer::sort-diagnostics
+    (clint/analyzer:sort-diagnostics
      (nconc diagnostics (duplicate-diagnostics-for-run definitions scope)))))
 
 (defun emit-diagnostics (diagnostics settings cli-arguments)

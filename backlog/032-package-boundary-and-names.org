@@ -1,6 +1,6 @@
 #+TITLE: 032 Close the analyzer package boundary and match forms by name
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix the findings of the 2026-12-29 review
 :DEPENDS: 026
 :CREATED: [2026-12-29 Tue]
@@ -25,3 +25,32 @@ value of =*package*= when a file is read.
 - =grep 'clint/analyzer::' src= finds nothing.
 - =analyze-file= gives the same findings with =*package*= bound to
   =keyword=.
+
+* Results
+- Sources are read with =*package*= bound to a new package,
+  =clint/analyzer/source=, that uses =common-lisp= only
+  (=collect-top-level-forms= in =src/analyzer-parse.lisp=).
+  =symbol-home-package-name= compares against that package instead of the
+  =*package*= current when definitions are collected.
+- This fixes a false positive found while doing the item: the executable
+  runs in =cl-user=, which in SBCL uses =sb-ext=, =sb-alien=, =sb-debug=,
+  =sb-gray= and =sb-profile=. A =(defun report ...)= read there was
+  =sb-profile:report=, so its definition key was =sb-profile::report= in
+  every package, and two packages each defining =report= (or =gc=, =quit=,
+  =exit=, =slot=, =cast=, =backtrace=, ...) were an error-level
+  =duplicate-definition=.
+- The 16 analyzer symbols the CLI used through =clint/analyzer::= are
+  exported (rule ids, default thresholds, =+known-profile-names+=,
+  =profile-settings-plist=, =sort-diagnostics=, =severity-rank=,
+  =analysis-diagnostic-definition-span=); =grep 'clint/analyzer::' src=
+  finds nothing.
+- Not done: =src/analyzer-rules.lisp= still tests heads with =eq= against
+  =cl:if= and friends. With the read package fixed that is deterministic,
+  so rewriting it by name is cosmetic. The =defparameter= =+constants+= are
+  left as they are too.
+- Measured 2026-12-30: no finding changes on clint =src=, Alexandria,
+  Hunchentoot, cl-ppcre or Eclector.
+- Docs: docs/analyzer-contract.md, "Reading".
+- Test: =analyzer-reads-files-in-a-package-of-its-own=.
+  Paths =src/analyzer-package.lisp=, =src/analyzer-parse.lisp=,
+  =src/analyzer-definitions.lisp=, =src/cli*.lisp=, recorded 2026-12-30.

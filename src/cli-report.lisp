@@ -49,7 +49,7 @@
          (usage-error "invalid fail-on level ~S" level))))
 
 (defun diagnostic-severity-rank (diagnostic)
-  (clint/analyzer::severity-rank
+  (clint/analyzer:severity-rank
    (clint/analyzer:analysis-diagnostic-severity diagnostic)))
 
 (defun diagnostic-fails-threshold-p (diagnostic fail-on)
@@ -179,7 +179,7 @@
 
 (defun summary-severity-rank (severity)
   (if severity
-      (clint/analyzer::severity-rank severity)
+      (clint/analyzer:severity-rank severity)
       -1))
 
 (defun update-summary-table (table key severity)
@@ -242,7 +242,7 @@
 ;;; Definition buckets: which top-level definitions to refactor first.
 
 (defun diagnostic-definition-line (diagnostic)
-  (let ((span (or (clint/analyzer::analysis-diagnostic-definition-span diagnostic)
+  (let ((span (or (clint/analyzer:analysis-diagnostic-definition-span diagnostic)
                   (clint/analyzer:analysis-diagnostic-span diagnostic))))
     (or (and span (clint/analyzer:source-span-start-line span)) 1)))
 
@@ -309,7 +309,7 @@ any definition are counted under by_file only."
 
 (defun diagnostic-group-key (diagnostic)
   (let ((definition-span
-          (clint/analyzer::analysis-diagnostic-definition-span diagnostic)))
+          (clint/analyzer:analysis-diagnostic-definition-span diagnostic)))
     (if definition-span
         (list (clint/analyzer:source-span-start-line definition-span)
               (clint/analyzer:source-span-start-column definition-span)

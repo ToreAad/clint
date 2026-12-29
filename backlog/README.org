@@ -159,7 +159,7 @@ Improve =clint= based on the concrete usability feedback captured in =clint-feed
 | 029 | [[file:029-duplicate-alternate-implementations.org][Let duplicate-definition accept alternate implementations]] | TODO   |
 | 030 | [[file:030-self-lint-gate.org][Make the lint task pass on clint's own source]]                                  | TODO   |
 | 031 | [[file:031-rule-registry.org][Give each rule one definition]]                                                   | TODO   |
-| 032 | [[file:032-package-boundary-and-names.org][Close the analyzer package boundary and match forms by name]]        | TODO   |
+| 032 | [[file:032-package-boundary-and-names.org][Close the analyzer package boundary and match forms by name]]        | DONE   |
 | 033 | [[file:033-inline-suppressions.org][Suppress a finding from the source]]                                        | TODO   |
 | 034 | [[file:034-cli-small-defects.org][Fix small CLI and config defects]]                                            | DONE   |
 | 035 | [[file:035-branch-and-chain-coverage.org][Widen dense-branch and inline-call-chain coverage]]                   | DONE   |

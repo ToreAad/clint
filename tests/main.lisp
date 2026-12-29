@@ -1940,6 +1940,26 @@
                (clint/analyzer:analysis-diagnostic-measured
                 (second diagnostics))))))
 
+(test analyzer-reads-files-in-a-package-of-its-own
+  ;; Backlog 032. The findings do not depend on the caller's *PACKAGE*: read
+  ;; in KEYWORD, IF was :IF and no branch was found.
+  (is (equal (diagnostic-rule-ids (analyze-fixture "findings/dense-branch.lisp"))
+             (let ((*package* (find-package '#:keyword)))
+               (diagnostic-rule-ids
+                (analyze-fixture "findings/dense-branch.lisp")))))
+  (is (not (null (analyze-fixture "findings/dense-branch.lisp"))))
+  ;; REPORT is exported by SB-PROFILE, which CL-USER uses: it was keyed as
+  ;; sb-profile::report in every package, a duplicate across packages.
+  (uiop:with-temporary-file (:pathname path :type "lisp" :stream stream)
+    (format stream "(in-package #:app/server)~%(defun report (x) x)~%(defun gc () 1)~%")
+    (finish-output stream)
+    :close-stream
+    (let ((*package* (find-package '#:cl-user)))
+      (is (equal '("app/server::report" "app/server::gc")
+                 (mapcar #'clint/analyzer:definition-record-key
+                         (clint/analyzer:analysis-result-definitions
+                          (clint/analyzer:analyze-file path))))))))
+
 (test analyzer-reads-coal-files-as-coalton
   (let* ((diagnostics (analyze-fixture "coalton/lint/findings.coal"))
          (nesting (diagnostics-for-rule "nesting-depth" diagnostics)))
