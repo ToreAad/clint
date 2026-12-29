@@ -1871,18 +1871,43 @@
   (is (null (analyze-fixture "coalton/lint/clean.coal")))
   (is (null (analyze-fixture "coalton/lint/clean-block.lisp"))))
 
-(test analyzer-reads-coalton-declarations-as-lisp-calls-outside-coalton
-  ;; The same type declaration at Lisp top level is a call chain: what keeps
-  ;; lint/clean-block.lisp clean is the COALTON-TOPLEVEL block around it.
-  (uiop:with-temporary-file (:pathname path :type "lisp" :stream stream)
-    (write-line "(declare total (List (Optional (Tuple Integer (List Shape))) -> Integer))"
-                stream)
+(defun rule-ids-for-source (type text)
+  "The rule ids reported for a temporary file of TYPE holding TEXT."
+  (uiop:with-temporary-file (:pathname path :type type :stream stream)
+    (write-line text stream)
     (finish-output stream)
     :close-stream
+    (diagnostic-rule-ids
+     (clint/analyzer:analysis-result-diagnostics
+      (clint/analyzer:analyze-file path)))))
+
+(test analyzer-reads-coalton-patterns-as-lisp-calls-outside-coalton
+  ;; The same form is a pattern in Coalton and a call chain in Lisp: what
+  ;; keeps lint/clean-block.lisp clean is the COALTON-TOPLEVEL block.
+  (let ((form "(match x ((Some (Wrap (Box (Cell y)))) y))"))
     (is (equal '("inline-call-chain")
-               (diagnostic-rule-ids
-                (clint/analyzer:analysis-result-diagnostics
-                 (clint/analyzer:analyze-file path)))))))
+               (rule-ids-for-source "lisp" (format nil "(defun f (x) ~A)" form))))
+    (is (null (rule-ids-for-source "coal" (format nil "(define (f x) ~A)" form))))
+    (is (null (rule-ids-for-source
+               "lisp" (format nil "(coalton-toplevel (define (f x) ~A))" form))))))
+
+(test analyzer-walks-the-same-forms-for-every-rule
+  ;; Backlog 026. A clause key and a binding name are not calls...
+  (is (null (rule-ids-for-source
+             "lisp" "(defun f (y) (case y (key (a (b (c y))))))")))
+  (is (null (rule-ids-for-source
+             "lisp" "(defun f (y) (let ((u 1) (v (a (b (c y))))) (list u v)))")))
+  ;; ...a chain of four still is, in a clause and in the first binding...
+  (is (equal '("inline-call-chain")
+             (rule-ids-for-source
+              "lisp" "(defun f (y) (case y (key (a (b (c (d y)))))))")))
+  (is (equal '("inline-call-chain")
+             (rule-ids-for-source
+              "lisp" "(defun f (y) (let ((v (a (b (c (d y)))))) v))")))
+  ;; ...and so is one inside #'(lambda ...), which only nesting-depth saw.
+  (is (equal '("inline-call-chain" "nesting-depth")
+             (rule-ids-for-source
+              "lisp" "(defun f (ys) (mapcar #'(lambda (y) (a (b (c (d y))))) ys))"))))
 
 (test analyzer-switches-dialect-between-lisp-and-coalton
   (let ((diagnostics (analyze-fixture "coalton/lint/mixed.lisp")))

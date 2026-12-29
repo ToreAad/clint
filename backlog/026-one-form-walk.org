@@ -1,6 +1,6 @@
 #+TITLE: 026 Walk the same forms for every rule
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix the findings of the 2026-12-29 review
 :CREATED: [2026-12-29 Tue]
 :END:
@@ -30,3 +30,25 @@ visits: every expression, and no position that is not one.
   =(f (g (h y)))= as a function body is not reported.
   =(let ((x (f (g (h y))))) x)= is not reported either, because the first
   binding is skipped altogether.
+
+* Results
+- =cst-children-for-walk= is now =(mapcar #'car (nesting-children cst))=:
+  =dense-branch= and =inline-call-chain= visit exactly the forms
+  =nesting-depth= visits, in Lisp as they already did in Coalton (021).
+  =+quoted-head-symbols+= is gone; =nesting-children= already skips quoted
+  and quasiquoted data and =declare=.
+- No longer taken for calls: binding pairs of =let=, =do=, =dolist= and
+  friends, =case=/=typecase=/=handler-case= clause keys, lambda lists,
+  =with-*= spec lists, =loop= destructuring patterns, =declare= forms.
+- Newly walked: the first element of a list (the first binding of a =let=,
+  the test of a =cond= clause), and the body of =#'(lambda ...)=, which the
+  old walk skipped as quoted.
+- Measured 2026-12-29, default profile, before and after this item (023 to
+  025 applied in both): clint =src= =inline-call-chain= 14 to 12; cl-ppcre
+  17 to 11; Hunchentoot 21 to 21; Alexandria 15 to 16, and =dense-branch=
+  14 to 15 there. No other rule's count changes.
+- Docs: docs/analyzer-contract.md, "Nesting Depth" (the list of positions
+  now applies to every rule).
+- Tests: =analyzer-walks-the-same-forms-for-every-rule=. No earlier test
+  changed.
+  Path =src/analyzer-rules.lisp=, recorded 2026-12-29.

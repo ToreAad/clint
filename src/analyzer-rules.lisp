@@ -109,11 +109,6 @@
         'defmacro
         'defmethod))
 
-(defparameter +quoted-head-symbols+
-  (list 'quote
-        'function
-        'eclector.reader:quasiquote))
-
 (defstruct definition-context
   name
   span
@@ -316,14 +311,10 @@ a DEFINE (backlog 021)."
           (cst:listify remaining-body))))))
 
 (defun cst-children-for-walk (cst)
-  (if (coalton-dialect-p)
-      (mapcar #'car (coalton-nesting-children cst))
-      (let ((elements (cst-elements cst)))
-        (when elements
-          (let ((head (cst-head-symbol cst)))
-            (if (member head +quoted-head-symbols+ :test #'eq)
-                '()
-                (rest elements)))))))
+  "The forms inside CST for dense-branch and inline-call-chain: the ones
+nesting-depth walks (backlog 026), so no rule takes a binding pair, a clause
+key or a lambda list for a call, and none skips a form."
+  (mapcar #'car (nesting-children cst)))
 
 (defun severity-rank (severity)
   (ecase severity

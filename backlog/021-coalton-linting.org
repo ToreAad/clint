@@ -58,8 +58,8 @@ The five rules work on Coalton code, in standalone =.coal= files and inside
   =defun= of one name are not reported: that is common where Lisp wraps
   Coalton, and the Coalton compiler has its own redefinition checks.
 - Decision: in Coalton both =dense-branch= and =inline-call-chain= walk
-  expression positions only. The Lisp walk still visits binding pairs and
-  clause keys (a known source of false positives, left for a later item).
+  expression positions only. The Lisp walk still visited binding pairs and
+  clause keys at the time; 026 fixed that.
 - Measured after, same input: 320 findings, 191 definitions with findings.
   =inline-call-chain= fell from 127 to 72 (types and binds no longer count),
   =definition-length= rose from 15 to 38 and =dense-branch= from 8 to 33
