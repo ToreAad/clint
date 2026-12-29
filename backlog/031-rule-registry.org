@@ -1,0 +1,29 @@
+#+TITLE: 031 Give each rule one definition
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:DEPENDS: 026
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+Adding a rule or a setting means writing it in one place.
+
+* Scope
+- A rule's thresholds are spelled out in: four sets of =+profile-...+=
+  constants, =make-profile-settings-plist=, =profile-settings-plist=, the
+  =cli-settings= struct, =apply-cli-settings-profile=, the two
+  rule-enabled functions, =merge-rule-config=, =apply-cli-overrides=,
+  =cli-arguments=, the keyword list of =analyze-file=, the positional list
+  of =analyze-file-diagnostics= and =analyze-parsed-forms=, and the help
+  text.
+- Introduce a rule object (id, settings with defaults per profile, config
+  keys, CLI flags, the check itself) and a settings object passed whole to
+  the analyzer.
+- Run only enabled rules; today every rule runs and
+  =filter-enabled-diagnostics= drops the results.
+
+* Acceptance criteria
+- A new threshold-based rule is added by one definition plus its check
+  function, with no edit to =cli-config.lisp=.
+- =analyze-file= keeps accepting its current keywords.

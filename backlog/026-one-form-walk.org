@@ -1,0 +1,32 @@
+#+TITLE: 026 Walk the same forms for every rule
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+=dense-branch= and =inline-call-chain= visit the forms =nesting-depth=
+visits: every expression, and no position that is not one.
+
+* Scope
+- =cst-children-for-walk= in =src/analyzer-rules.lisp= returns
+  =(rest elements)= of every list. It therefore never visits the first
+  element of a list whose head is a list (the first binding of a =let=, the
+  test of a =cond= clause, =((lambda ...) ...)=), and it visits binding
+  pairs and clause keys as if they were calls.
+- =nesting-children= in =src/analyzer-nesting.lisp= already knows the form
+  positions. Use it for both walks, as the Coalton dialect does (021).
+
+* Acceptance criteria
+- =(case y (key (f (g (h y)))))= is not an =inline-call-chain= finding at
+  the default depth 3; =(f (g (h (i y))))= in a clause still is.
+- A dense =if= in the first binding of a =let= is reported.
+- The change in findings on clint's own source and one other codebase is
+  recorded here.
+
+* Evidence
+- 2026-12-29: =(case y (key (f (g (h y)))))= is reported with =depth=4=;
+  =(f (g (h y)))= as a function body is not reported.
+  =(let ((x (f (g (h y))))) x)= is not reported either, because the first
+  binding is skipped altogether.

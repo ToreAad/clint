@@ -1,0 +1,27 @@
+#+TITLE: 030 Make the lint task pass on clint's own source
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+=task lint= and the Nix =lint= check agree, and both pass.
+
+* Scope
+- =Taskfile.yml= runs =clint --fail-on warning= over =src= and the entry
+  scripts; =flake.nix= runs =clint --fail-on error src=. Under the default
+  profile clint reports dozens of warnings on its own source, so
+  =task lint= exits 1.
+- Either fix the warnings, or make both gates use one documented level
+  (=--fail-on error=, or a baseline).
+
+* Acceptance criteria
+- =task lint= exits 0 on a clean checkout, with the same arguments as the
+  flake check.
+
+* Evidence
+- 2026-12-29: =./clint --fail-on warning src run.lisp ...= exits 1 with
+  about 50 warnings (=definition-length=, =nesting-depth=,
+  =inline-call-chain=, =dense-branch=), including in files untouched since
+  November such as =src/cli-json.lisp=.

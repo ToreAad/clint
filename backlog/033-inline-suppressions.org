@@ -1,0 +1,19 @@
+#+TITLE: 033 Suppress a finding from the source
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+A finding that is accepted can be silenced where it is, with a reason.
+
+* Scope
+- Today the only tools are baselines and path-scoped config.
+- A comment such as =; clint: disable=nesting-depth reason= on or above a
+  definition. Comments are not in the CST, so this needs the formatter's
+  scanner or Eclector's skipped-input results.
+
+* Acceptance criteria
+- A disable comment on a definition removes that rule's findings for the
+  definition and nothing else; =--summary= counts suppressed findings.

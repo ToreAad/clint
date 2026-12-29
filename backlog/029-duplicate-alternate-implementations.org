@@ -1,0 +1,26 @@
+#+TITLE: 029 Let duplicate-definition accept alternate implementations
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+Two files that implement one interface for different platforms are not
+reported as duplicates of each other.
+
+* Scope
+- Files chosen by the system definition (=:if-feature=, =#+= in the =.asd=)
+  define the same names on purpose, and only one is loaded.
+- Options: a config list of path groups that are alternatives of each
+  other; reading =:if-feature= from =.asd= files; an inline marker.
+
+* Acceptance criteria
+- A project can declare =compat.lisp= and =lispworks.lisp= alternatives and
+  get no =duplicate-definition= between them, while a real duplicate inside
+  either file is still reported.
+
+* Evidence
+- 2026-12-29: Hunchentoot 1.3.1 reports 8 errors, all =compat.lisp=
+  against =lispworks.lisp=. Coalton reports 18 for
+  =library/big-float/impl-default.lisp= against =impl-sbcl.lisp=.

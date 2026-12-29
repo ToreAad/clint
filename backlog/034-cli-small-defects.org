@@ -1,0 +1,23 @@
+#+TITLE: 034 Fix small CLI and config defects
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+Three small defects found while reading the CLI.
+
+* Scope
+- =collect-positional-input-paths= (=src/cli-config.lisp=) builds the list
+  in order with =nconc= and then =nreverse=s it: files are analyzed in
+  reverse argument order. Output is sorted afterwards, so only the order of
+  analysis is affected.
+- =user-config-path= reads =%APPDATA%= only: there is no user config on
+  Linux or macOS. Use =$XDG_CONFIG_HOME/clint/config.json= (or
+  =~/.config=) there.
+- =read-json-number-token= (=src/cli-json.lisp=) reads numbers with the
+  Lisp reader, so =1/2= and =1d0= are accepted as JSON.
+
+* Acceptance criteria
+- A test for each.

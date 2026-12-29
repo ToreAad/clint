@@ -1,0 +1,29 @@
+#+TITLE: 027 Keep analyzing a file after an unreadable form
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:DEPENDS: 023 025
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+One form the reader cannot read costs that form, not the file.
+
+* Scope
+- Today the first reader error ends the file's analysis: an unknown
+  dispatch macro (=#?"..."= from cl-interpol, =#!= lines) leaves the file
+  with one =reader-error= and no other finding.
+- Eclector offers =recover= restarts. Use them, or resynchronize at the
+  next top-level form, and report the error once.
+- This revisits the locked decision "parse- and reader-stage failures stop
+  analysis for that file at the first failure" in
+  docs/analyzer-contract.md.
+
+* Acceptance criteria
+- A file with one =#?"..."= string and a deeply nested =defun= reports both
+  the reader error and the nesting finding.
+- Unbalanced parentheses stay a single =parse-error=.
+
+* Evidence
+- 2026-12-29: =#?"hello ${name}"= gives =No dispatch function is defined
+  for the character ?= and nothing else for the file.

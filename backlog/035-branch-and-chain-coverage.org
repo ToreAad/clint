@@ -1,0 +1,22 @@
+#+TITLE: 035 Widen dense-branch and inline-call-chain coverage
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:DEPENDS: 026
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+The two rules see the branches and chains a reader of the code would.
+
+* Scope
+- =dense-branch= handles =if=, =when=, =unless=, =cond= and =case= only:
+  not =ecase=, =ccase=, =typecase=, =etypecase=, =ctypecase=,
+  =handler-case=, or Alexandria's =switch= and =if-let=.
+- =inline-call-chain= follows an argument only when it is the one nested
+  call: =(f (g (h (i x))) y)= is a chain of 4, =(f (g (h (i x))) (j y))=
+  is a chain of 1. Decide whether the longest argument chain should count.
+
+* Acceptance criteria
+- A dense =etypecase= clause is reported.
+- The decision on multi-argument chains is recorded with measurements.

@@ -1,0 +1,25 @@
+#+TITLE: 024 Report dense-branch lines and forms the right way round
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+=dense-branch= reports the branch's line count as =lines= and its form
+count as =forms=.
+
+* Scope
+- =maybe-dense-branch-diagnostic= in =src/analyzer-rules.lisp= passes
+  =forms-count lines-count= to =make-dense-branch-diagnostic=, whose
+  parameters are =measured-lines measured-forms=. The threshold comparison
+  is right; only the reported =measured= values are swapped, in text hints
+  and JSON.
+
+* Acceptance criteria
+- A branch of 9 forms on 3 lines reports =lines=3 forms=9=.
+- README examples and tests show the right values.
+
+* Evidence
+- 2026-12-29: =(when x (a) (b) (c) / (d) (e) (f) / (g) (h) (i))= reported
+  =measured lines=9 forms=3=.

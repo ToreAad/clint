@@ -1,0 +1,31 @@
+#+TITLE: 025 Read symbols without consulting the analyzer image's packages
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:DEPENDS: 023
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+What clint reports for a file does not depend on which packages happen to
+be loaded in the clint image.
+
+* Scope
+- =interpret-symbol= makes a placeholder only when the package does not
+  exist. When it exists (=sb-int=, =uiop=, =alexandria=, =cst=, ... all in
+  the image) the symbol is looked up for real, and a symbol that is missing
+  or not external is a =reader-error= for the whole file.
+- Resolve only =common-lisp= and =keyword= for real; every other qualified
+  symbol becomes a placeholder that remembers its qualifier.
+
+* Acceptance criteria
+- =(sb-int:no-such-symbol 1)= and =(uiop:no-such-symbol)= are analyzed, not
+  reader errors.
+- =duplicate-definition= keys for qualified names are unchanged
+  (=shop::total=).
+
+* Evidence
+- 2026-12-29: =(defun k () (sb-int:whatever 1))= gives
+  =reader-error: Symbol named "WHATEVER" not found in the SB-INT package=.
+  A project whose local nickname is =a= or =cst= hits the same error for
+  any symbol the real package lacks.

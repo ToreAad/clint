@@ -1,0 +1,30 @@
+#+TITLE: 023 Never evaluate code from a linted file
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+Linting a file cannot run code from it. =#.= forms are read as data.
+
+* Scope
+- The Eclector client in =src/analyzer-parse.lisp= does not override
+  =eclector.reader:evaluate-expression=, so =#.(form)= is evaluated in the
+  analyzer image while the file is read.
+- Read a =#.= form as a placeholder instead, and keep analyzing the file.
+
+* Acceptance criteria
+- A fixture whose =#.= form would signal or write a file is analyzed
+  without doing either, and the rest of the file is still analyzed.
+- A file using =#.*some-variable*= that the image does not have is no
+  longer a =reader-error=.
+
+* Evidence
+- 2026-12-29: a probe file with
+  =#.(with-open-file (s "PWNED" :direction :output) ...)= created the file
+  when linted.
+- Linting Eclector's =documentation/write-changelog.lisp= tried to =load=
+  =../tools-for-build/read-changes= relative to the working directory.
+- cl-ppcre (nixpkgs 20250622): 15 of 23 files are =reader-error= because of
+  =#.*standard-optimize-settings*=. Hunchentoot 1.3.1: 2 files.

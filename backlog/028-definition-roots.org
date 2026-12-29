@@ -1,0 +1,28 @@
+#+TITLE: 028 Treat every top-level definition as a nesting root
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix the findings of the 2026-12-29 review
+:DEPENDS: 026
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+A top-level defining form adds no nesting level, whichever it is.
+
+* Scope
+- Only =defun=, =defmacro=, =defmethod= and test definitions are roots.
+  =defgeneric=, =defvar=, =defparameter=, =defconstant=, =defclass=,
+  =defstruct=, =define-condition=, =deftype= and =defsetf= count as a level
+  ("defvar > list > ..."), and their non-form parts are walked as calls: a
+  slot specification =(slot :initform ...)= is a call to =slot=.
+- Decide which of them also name their findings and are measured by
+  =definition-length=.
+
+* Acceptance criteria
+- The same expression is reported at the same depth in a =defun= body and
+  in a =defparameter= value.
+- A slot's =:initform= is walked; the slot specification is not a level.
+
+* Evidence
+- 2026-12-29: paths "defgeneric > if > ...", "defvar > list > ..." and
+  "defclass > slot > foo > ..." in probe output.

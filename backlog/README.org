@@ -127,3 +127,39 @@ Improve =clint= based on the concrete usability feedback captured in =clint-feed
 |-----+-------------------------------------------------------------+--------|
 | 021 | [[file:021-coalton-linting.org][Lint Coalton as Coalton]]   | DONE   |
 | 022 | [[file:022-coalton-formatting.org][Format Coalton]]         | DONE   |
+
+* Fix the findings of the 2026-12-29 review
+:PROPERTIES:
+:STATUS: DOING
+:CREATED: [2026-12-29 Tue]
+:END:
+
+** Context
+- A review of the whole codebase on 2026-12-29 asked whether clint is well
+  architected and whether it lints Common Lisp well. Each finding is one
+  item here, confirmed by running clint on probe files and on alexandria,
+  hunchentoot, cl-ppcre, eclector and Coalton from nixpkgs.
+
+** Planning notes
+- 023 to 026 are defects with wrong or unsafe results and go first.
+- 027 to 030 change what is reported and need a decision recorded in
+  docs/analyzer-contract.md.
+- 031 and 032 are the architecture findings: the layering is sound, but a
+  rule is not a thing in the code, and the two form walks disagree.
+
+** Items
+| #   | Item                                                                                                            | Status |
+|-----+-----------------------------------------------------------------------------------------------------------------+--------|
+| 023 | [[file:023-reader-no-evaluation.org][Never evaluate code from a linted file]]                                   | TODO   |
+| 024 | [[file:024-dense-branch-measured-swapped.org][Report dense-branch lines and forms the right way round]]         | TODO   |
+| 025 | [[file:025-reader-image-packages.org][Read symbols without consulting the analyzer image's packages]]           | TODO   |
+| 026 | [[file:026-one-form-walk.org][Walk the same forms for every rule]]                                              | TODO   |
+| 027 | [[file:027-reader-error-recovery.org][Keep analyzing a file after an unreadable form]]                          | TODO   |
+| 028 | [[file:028-definition-roots.org][Treat every top-level definition as a nesting root]]                           | TODO   |
+| 029 | [[file:029-duplicate-alternate-implementations.org][Let duplicate-definition accept alternate implementations]] | TODO   |
+| 030 | [[file:030-self-lint-gate.org][Make the lint task pass on clint's own source]]                                  | TODO   |
+| 031 | [[file:031-rule-registry.org][Give each rule one definition]]                                                   | TODO   |
+| 032 | [[file:032-package-boundary-and-names.org][Close the analyzer package boundary and match forms by name]]        | TODO   |
+| 033 | [[file:033-inline-suppressions.org][Suppress a finding from the source]]                                        | TODO   |
+| 034 | [[file:034-cli-small-defects.org][Fix small CLI and config defects]]                                            | TODO   |
+| 035 | [[file:035-branch-and-chain-coverage.org][Widen dense-branch and inline-call-chain coverage]]                   | TODO   |
