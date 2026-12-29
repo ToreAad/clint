@@ -22,6 +22,13 @@
         (setf (get placeholder 'package-indicator) package-indicator)
         placeholder)))
 
+(defmethod eclector.reader:evaluate-expression
+    ((client analyzer-cst-client) (expression t))
+  ;; #.(form) must not run while a file is linted (backlog 023): the file is
+  ;; data, and its code may need an image the analyzer does not have. The
+  ;; value is unknown, so it reads as a placeholder symbol.
+  (make-symbol "READ-TIME-VALUE"))
+
 (defun make-parser-client ()
   (make-instance 'analyzer-cst-client))
 

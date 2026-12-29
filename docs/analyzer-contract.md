@@ -93,3 +93,10 @@ See backlog items 021 and 022. This deliberately widens the first decision above
 - Not reindented: `;;;` comments, and the inside of a `lisp` or `lisp-toplevel` body, whose lines move by as much as the line their enclosing list starts on.
 - Errors: unbalanced parentheses, or an unterminated string or `#|` comment, signal `format-error` with a line and column; the CLI reports it for that file, leaves the file alone and exits 1.
 - Calibration is recorded in `backlog/022-coalton-formatting.org`.
+
+## Reading (added 2026-12-29)
+
+See backlog items 023 and 025. A linted file is data: reading it must not run its code, and what is reported must not depend on what the analyzer image has loaded.
+
+- `#.(form)` is never evaluated. It reads as an uninterned placeholder symbol, and analysis continues with the rest of the file.
+- `#+` and `#-` are decided against the analyzer image's `*features*`; the form not chosen is not read.

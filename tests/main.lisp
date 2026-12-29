@@ -1814,6 +1814,14 @@
   (mapcar #'clint/analyzer:analysis-diagnostic-definition-name
           (diagnostics-for-rule rule-id diagnostics)))
 
+(test analyzer-reads-read-time-evaluation-as-data
+  ;; Backlog 023: #.(form) is not run, and the file is analyzed past it.
+  (let ((diagnostics (analyze-fixture "findings/read-time-evaluation.lisp")))
+    (is (equal '("inline-call-chain") (diagnostic-rule-ids diagnostics)))
+    (is (equal '("after-read-time-forms")
+               (diagnostic-definition-names "inline-call-chain"
+                                            diagnostics)))))
+
 (test analyzer-reads-coal-files-as-coalton
   (let* ((diagnostics (analyze-fixture "coalton/lint/findings.coal"))
          (nesting (diagnostics-for-rule "nesting-depth" diagnostics)))

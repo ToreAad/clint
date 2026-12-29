@@ -150,7 +150,7 @@ Improve =clint= based on the concrete usability feedback captured in =clint-feed
 ** Items
 | #   | Item                                                                                                            | Status |
 |-----+-----------------------------------------------------------------------------------------------------------------+--------|
-| 023 | [[file:023-reader-no-evaluation.org][Never evaluate code from a linted file]]                                   | TODO   |
+| 023 | [[file:023-reader-no-evaluation.org][Never evaluate code from a linted file]]                                   | DONE   |
 | 024 | [[file:024-dense-branch-measured-swapped.org][Report dense-branch lines and forms the right way round]]         | TODO   |
 | 025 | [[file:025-reader-image-packages.org][Read symbols without consulting the analyzer image's packages]]           | TODO   |
 | 026 | [[file:026-one-form-walk.org][Walk the same forms for every rule]]                                              | TODO   |
