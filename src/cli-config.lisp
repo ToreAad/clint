@@ -132,13 +132,21 @@
   (merge-pathnames *project-config-file-name*
                    (current-config-directory)))
 
-(defun user-config-path ()
+(defun user-config-directory ()
+  "Where the user's clint/config.json lives: %APPDATA% where it is set
+(Windows), otherwise the XDG config directory ($XDG_CONFIG_HOME, or
+~/.config)."
   (let ((appdata (or *user-config-appdata-override*
                      (uiop:getenv "APPDATA"))))
-    (when (and appdata
-               (> (length appdata) 0))
-      (merge-pathnames #p"clint/config.json"
-                       (uiop:ensure-directory-pathname appdata)))))
+    (if (and appdata
+             (> (length appdata) 0))
+        (uiop:ensure-directory-pathname appdata)
+        (uiop:xdg-config-home))))
+
+(defun user-config-path ()
+  (let ((directory (user-config-directory)))
+    (when directory
+      (merge-pathnames #p"clint/config.json" directory))))
 
 (defun apply-cli-settings-profile (settings profile-name)
   (let* ((normalized-profile
@@ -940,12 +948,9 @@ before CLI flags."
         (list resolved-path))))
 
 (defun collect-positional-input-paths (input-paths)
-  (let ((candidates '()))
-    (dolist (path input-paths)
-      (setf candidates
-            (nconc candidates
-                   (collect-input-path-candidate path))))
-    (nreverse candidates)))
+  "The files INPUT-PATHS select, in argument order."
+  (loop for path in input-paths
+        append (collect-input-path-candidate path)))
 
 (defun selected-input-path-candidates (cli-arguments working-directory)
   (let ((candidates (collect-positional-input-paths

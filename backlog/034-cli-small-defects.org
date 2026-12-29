@@ -1,6 +1,6 @@
 #+TITLE: 034 Fix small CLI and config defects
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix the findings of the 2026-12-29 review
 :CREATED: [2026-12-29 Tue]
 :END:
@@ -21,3 +21,26 @@ Three small defects found while reading the CLI.
 
 * Acceptance criteria
 - A test for each.
+
+* Results
+- =collect-positional-input-paths= appends in argument order and no longer
+  reverses. Lint output was sorted afterwards, so only =clint format= showed
+  it: =clint format b.coal a.coal= listed =a.coal= first.
+- =user-config-path= uses =%APPDATA%= when it is set and otherwise
+  =uiop:xdg-config-home=, so Linux and macOS have a user config at
+  =$XDG_CONFIG_HOME/clint/config.json= (=~/.config/clint/config.json=).
+  Windows is unchanged. Checked by hand with the built binary: a config
+  under =XDG_CONFIG_HOME= that disables =inline-call-chain= silences it.
+- The test harness now gives every run without an explicit user config an
+  empty directory, so the suite cannot pick up the real user config of the
+  machine it runs on (it could before, on Windows).
+- =read-json-number-token= checks the token against the JSON number grammar
+  before handing it to the reader, and reads it with standard syntax.
+  =1/2=, =1d0=, =#x10=, =1.=, =.5=, =+1= and =01= are now errors, and an
+  exponent too large for a float is an "invalid JSON number" instead of an
+  unhandled reader condition.
+- Docs: README, "Configuration".
+- Tests: =json-parser-accepts-only-json-numbers=,
+  =user-config-directory-is-appdata-or-the-xdg-config-directory=,
+  =main-formats-files-in-argument-order=.
+  Paths =src/cli-config.lisp=, =src/cli-json.lisp=, recorded 2026-12-29.

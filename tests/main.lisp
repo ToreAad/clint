@@ -39,10 +39,14 @@
           (clint::*config-current-directory-override*
             (and current-directory
                  (uiop:ensure-directory-pathname current-directory)))
+          ;; Without USER-APPDATA the run gets a directory with no config in
+          ;; it, never the real user config of whoever runs the tests.
           (clint::*user-config-appdata-override*
-            (and user-appdata
-                 (namestring
-                  (uiop:ensure-directory-pathname user-appdata)))))
+            (namestring
+             (uiop:ensure-directory-pathname
+              (or user-appdata
+                  (merge-pathnames "clint-tests-no-user-config/"
+                                   (uiop:temporary-directory)))))))
       (values (clint:main argv)
               (get-output-stream-string stdout)
               (get-output-stream-string stderr)))))
@@ -1801,6 +1805,34 @@
   (signals error
     (clint/analyzer:analyze-file "tests/fixtures/missing-file.lisp")))
 
+(defun json-number-or-error (token)
+  (handler-case (clint::parse-json-string token)
+    (error () :error)))
+
+(test json-parser-accepts-only-json-numbers
+  ;; Backlog 034: the Lisp reader reads more numbers than JSON has.
+  (is (eql 12 (json-number-or-error "12")))
+  (is (eql -3 (json-number-or-error "-3")))
+  (is (eql 0 (json-number-or-error "0")))
+  (is (= 1.5 (json-number-or-error "1.5")))
+  (is (= 1200 (json-number-or-error "1.2e3")))
+  (is (= 0.5 (json-number-or-error "5E-1")))
+  (dolist (token '("1/2" "1d0" "#x10" "1." ".5" "+1" "01" "1e" "1e+" "-"
+                   "1.5.2" "1e999999"))
+    (is (eq :error (json-number-or-error token))
+        "~S was read as a JSON number" token)))
+
+(test user-config-directory-is-appdata-or-the-xdg-config-directory
+  ;; Backlog 034: there was no user config outside Windows.
+  (let ((clint::*user-config-appdata-override* "/somewhere/appdata/"))
+    (is (equal #p"/somewhere/appdata/clint/config.json"
+               (clint::user-config-path))))
+  (let ((clint::*user-config-appdata-override* nil))
+    (unless (uiop:getenvp "APPDATA")
+      (is (equal (merge-pathnames #p"clint/config.json"
+                                  (uiop:xdg-config-home))
+                 (clint::user-config-path))))))
+
 ;;; Coalton (backlog 021, 022)
 
 (defun analyze-fixture (relative-path)
@@ -2118,6 +2150,22 @@
                 stderr))
     (is (search "0 files would be reformatted, 1 unchanged, 1 could not be formatted"
                 stderr))))
+
+(test main-formats-files-in-argument-order
+  ;; Backlog 034: positional paths were collected in reverse.
+  (call-with-fixture-copy
+   "coalton/format/unformatted.coal"
+   (lambda (first-path)
+     (call-with-fixture-copy
+      "coalton/format/unformatted.lisp"
+      (lambda (second-path)
+        (multiple-value-bind (exit-code stdout)
+            (run-main-captured (list "format" "--check"
+                                     (namestring first-path)
+                                     (namestring second-path)))
+          (is (= 1 exit-code))
+          (is (< (search (namestring first-path) stdout)
+                 (search (namestring second-path) stdout)))))))))
 
 (test main-format-rejects-lint-options
   (multiple-value-bind (exit-code stdout stderr)

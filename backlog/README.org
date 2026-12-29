@@ -161,5 +161,5 @@ Improve =clint= based on the concrete usability feedback captured in =clint-feed
 | 031 | [[file:031-rule-registry.org][Give each rule one definition]]                                                   | TODO   |
 | 032 | [[file:032-package-boundary-and-names.org][Close the analyzer package boundary and match forms by name]]        | TODO   |
 | 033 | [[file:033-inline-suppressions.org][Suppress a finding from the source]]                                        | TODO   |
-| 034 | [[file:034-cli-small-defects.org][Fix small CLI and config defects]]                                            | TODO   |
+| 034 | [[file:034-cli-small-defects.org][Fix small CLI and config defects]]                                            | DONE   |
 | 035 | [[file:035-branch-and-chain-coverage.org][Widen dense-branch and inline-call-chain coverage]]                   | TODO   |

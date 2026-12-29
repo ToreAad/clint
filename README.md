@@ -400,7 +400,7 @@ clint --baseline clint-baseline.json src         # in CI and locally
 `clint` loads configuration in this order, lowest to highest precedence:
 
 1. built-in defaults
-2. user config at `%APPDATA%\clint\config.json`
+2. user config: `%APPDATA%\clint\config.json` on Windows, otherwise `$XDG_CONFIG_HOME/clint/config.json` (`~/.config/clint/config.json` when that variable is unset)
 3. project config at `.clint.json`
 4. explicit `--config PATH`
 5. path-scoped `overrides` from those files, for matching files

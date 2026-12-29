@@ -110,15 +110,70 @@
         do (incf end)
         finally (return end)))
 
+;;; A JSON number is -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?. The Lisp
+;;; reader reads every such token as the same number, and many others
+;;; besides (1/2, 1d0, #x10, 1.), so the token is checked first.
+
+(defun json-digits-end (token index)
+  "The index after the run of ASCII digits that starts at INDEX in TOKEN."
+  (or (position-if-not (lambda (char) (char<= #\0 char #\9))
+                       token
+                       :start index)
+      (length token)))
+
+(defun json-char-at-p (token index characters)
+  (and (< index (length token))
+       (find (char token index) characters)))
+
+(defun json-integer-part-end (token)
+  "The index after the integer part of TOKEN, or NIL if it has none."
+  (let* ((start (if (json-char-at-p token 0 "-") 1 0))
+         (end (json-digits-end token start))
+         (digits (- end start)))
+    (cond ((zerop digits) nil)
+          ((and (> digits 1) (char= (char token start) #\0)) nil)
+          (t end))))
+
+(defun json-digits-after-end (token index)
+  "The index after the digits that must start at INDEX in TOKEN, or NIL."
+  (let ((end (json-digits-end token index)))
+    (and (> end index) end)))
+
+(defun json-fraction-end (token index)
+  "The index after an optional fraction at INDEX in TOKEN, or NIL if a point
+is followed by no digit."
+  (if (json-char-at-p token index ".")
+      (json-digits-after-end token (1+ index))
+      index))
+
+(defun json-exponent-end (token index)
+  "The index after an optional exponent at INDEX in TOKEN, or NIL if it is
+malformed."
+  (cond ((not (json-char-at-p token index "eE"))
+         index)
+        ((json-char-at-p token (1+ index) "+-")
+         (json-digits-after-end token (+ index 2)))
+        (t
+         (json-digits-after-end token (1+ index)))))
+
+(defun json-number-token-p (token)
+  (let* ((integer-end (json-integer-part-end token))
+         (fraction-end (and integer-end
+                            (json-fraction-end token integer-end)))
+         (exponent-end (and fraction-end
+                            (json-exponent-end token fraction-end))))
+    (and exponent-end
+         (= exponent-end (length token)))))
+
 (defun read-json-number-token (token index)
-  (let ((*read-eval* nil))
-    (multiple-value-bind (value consumed)
-        (read-from-string token nil nil)
-      (unless (and value
-                   (= consumed (length token))
-                   (numberp value))
-        (json-error "invalid JSON number ~S at index ~D" token index))
-      value)))
+  (let ((value (and (json-number-token-p token)
+                    (ignore-errors
+                     (with-standard-io-syntax
+                       (let ((*read-eval* nil))
+                         (read-from-string token nil nil)))))))
+    (unless (numberp value)
+      (json-error "invalid JSON number ~S at index ~D" token index))
+    value))
 
 (defun parse-json-number-literal (content index)
   (let* ((end (json-number-token-end content index))
