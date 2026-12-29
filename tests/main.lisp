@@ -1909,6 +1909,37 @@
              (rule-ids-for-source
               "lisp" "(defun f (ys) (mapcar #'(lambda (y) (a (b (c (d y))))) ys))"))))
 
+(test analyzer-treats-every-defining-form-as-a-root
+  ;; Backlog 028. Five nested calls are five levels in a DEFVAR as in a
+  ;; DEFUN: the chain is reported, the depth is not.
+  (is (equal '("inline-call-chain")
+             (rule-ids-for-source
+              "lisp" "(defvar *table* (a (b (c (d (e 1))))))")))
+  (is (equal '("inline-call-chain")
+             (rule-ids-for-source
+              "lisp" "(defun table () (a (b (c (d (e 1))))))")))
+  ;; A slot specification is not a call; its initform is code.
+  (is (null (rule-ids-for-source
+             "lisp" "(defclass c () ((slot :initform (a (b (c 1))) :accessor slot)))")))
+  (is (equal '("inline-call-chain")
+             (rule-ids-for-source
+              "lisp" "(defclass c () ((slot :initform (a (b (c (d 1)))))))")))
+  (is (equal '("inline-call-chain")
+             (rule-ids-for-source
+              "lisp" "(defstruct point (x (a (b (c (d 1))))) y)")))
+  ;; A DEFGENERIC :method body is walked from depth 0, past its lambda list.
+  (uiop:with-temporary-file (:pathname path :type "lisp" :stream stream)
+    (write-line "(defgeneric g (x) (:documentation \"d\") (:method :around ((x integer)) (if x (when x (unless x (if x (when x (print x))))))))"
+                stream)
+    (finish-output stream)
+    :close-stream
+    (let ((diagnostics (clint/analyzer:analysis-result-diagnostics
+                        (clint/analyzer:analyze-file path))))
+      (is (equal '("nesting-depth") (diagnostic-rule-ids diagnostics)))
+      (is (search "Deepest path (6 levels): if > when > unless > if > when > print."
+                  (clint/analyzer:analysis-diagnostic-explanation
+                   (first diagnostics)))))))
+
 (test analyzer-switches-dialect-between-lisp-and-coalton
   (let ((diagnostics (analyze-fixture "coalton/lint/mixed.lisp")))
     (is (equal '("inline-call-chain" "nesting-depth" "dense-branch")

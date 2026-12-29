@@ -155,7 +155,7 @@ Improve =clint= based on the concrete usability feedback captured in =clint-feed
 | 025 | [[file:025-reader-image-packages.org][Read symbols without consulting the analyzer image's packages]]           | DONE   |
 | 026 | [[file:026-one-form-walk.org][Walk the same forms for every rule]]                                              | DONE   |
 | 027 | [[file:027-reader-error-recovery.org][Keep analyzing a file after an unreadable form]]                          | TODO   |
-| 028 | [[file:028-definition-roots.org][Treat every top-level definition as a nesting root]]                           | TODO   |
+| 028 | [[file:028-definition-roots.org][Treat every top-level definition as a nesting root]]                           | DONE   |
 | 029 | [[file:029-duplicate-alternate-implementations.org][Let duplicate-definition accept alternate implementations]] | TODO   |
 | 030 | [[file:030-self-lint-gate.org][Make the lint task pass on clint's own source]]                                  | TODO   |
 | 031 | [[file:031-rule-registry.org][Give each rule one definition]]                                                   | TODO   |

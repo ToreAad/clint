@@ -1,6 +1,6 @@
 #+TITLE: 028 Treat every top-level definition as a nesting root
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix the findings of the 2026-12-29 review
 :DEPENDS: 026
 :CREATED: [2026-12-29 Tue]
@@ -26,3 +26,27 @@ A top-level defining form adds no nesting level, whichever it is.
 * Evidence
 - 2026-12-29: paths "defgeneric > if > ...", "defvar > list > ..." and
   "defclass > slot > foo > ..." in probe output.
+
+* Results
+- New =+definition-form-names+= in =src/analyzer-nesting.lisp=: =defvar=,
+  =defparameter=, =defconstant=, =define-symbol-macro=, =defgeneric=,
+  =defclass=, =define-condition=, =defstruct=, =deftype=, =defsetf=,
+  =define-compiler-macro=, =define-setf-expander=, =define-modify-macro=,
+  =defpackage=. They weigh 0, and =definition-form-children= walks only the
+  code in them: value forms, slot =:initform= and =defstruct= defaults,
+  =defgeneric= =:method= bodies, =deftype=-style bodies.
+- Because 026 made every rule use the same walk, =dense-branch= and
+  =inline-call-chain= get this too.
+- Decision: these forms stay out of attribution and =definition-length=.
+  Their findings keep an empty =definition_name=, so baselines and
+  =--summary-by definition= are unchanged. Naming them is a separate
+  question (a 60-line =defclass= is not long in the way a function is).
+- Measured 2026-12-29 over clint =src=, Alexandria, Hunchentoot, cl-ppcre
+  and Eclector together: =nesting-depth= 187 to 184, nothing new, no other
+  rule changes. The three that go were each one level over the threshold
+  because of the defining form itself (a =defparameter= in
+  =src/analyzer-definitions.lisp=, a =defvar= in Eclector's =tokens.lisp=,
+  one in Hunchentoot's =test-handlers.lisp=).
+- Docs: docs/analyzer-contract.md, "Nesting Depth".
+- Test: =analyzer-treats-every-defining-form-as-a-root=.
+  Path =src/analyzer-nesting.lisp=, recorded 2026-12-29.

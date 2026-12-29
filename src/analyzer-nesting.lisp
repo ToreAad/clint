@@ -24,6 +24,15 @@
     "OK" "NG" "OUTPUTS" "EXPANDS" "TESTING")                  ; rove
   "Test-framework assertion and grouping forms: one check, no level of logic.")
 
+(defparameter +definition-form-names+
+  '("DEFVAR" "DEFPARAMETER" "DEFCONSTANT" "DEFINE-SYMBOL-MACRO"
+    "DEFGENERIC" "DEFCLASS" "DEFINE-CONDITION" "DEFSTRUCT"
+    "DEFTYPE" "DEFSETF" "DEFINE-COMPILER-MACRO" "DEFINE-SETF-EXPANDER"
+    "DEFINE-MODIFY-MACRO" "DEFPACKAGE")
+  "Defining forms other than DEFUN, DEFMACRO and DEFMETHOD. Like those they
+are roots: they add no level, and only the code in them is walked, not their
+names, slot specifications or options (backlog 028).")
+
 (defparameter +never-walked-form-names+
   '("QUOTE" "QUASIQUOTE" "DECLARE")
   "Forms whose contents are data or declarations, not logic.")
@@ -49,9 +58,13 @@
          (or (member name +wrapper-form-names+ :test #'string=)
              (with-macro-name-p name)))))
 
+(defun definition-form-cst-p (cst)
+  (name-in-list-p cst +definition-form-names+))
+
 (defun lisp-nesting-weight (cst)
   (if (and (cst-head-symbol cst)
            (not (function-like-definition-cst-p cst))
+           (not (definition-form-cst-p cst))
            (not (test-definition-cst-p cst))
            (not (assertion-cst-p cst))
            (not (wrapper-cst-p cst))
@@ -163,6 +176,66 @@ any leading keyword options. A docstring is an atom and is never walked."
     (when (string= (cst-head-name target) "LAMBDA")
       (plain-children (list target)))))
 
+;;; Defining forms: the code in them, without what only names or describes.
+
+(defun slot-initform-forms (slot-cst)
+  "The :INITFORM of a DEFCLASS slot specification (name option value ...)."
+  (loop for (key value) on (rest (cst-elements slot-cst)) by #'cddr
+        when (and value (cst-symbol-named-p key "INITFORM"))
+          collect value))
+
+(defun class-definition-children (elements)
+  "(defclass name supers (slot...) option...): slot initforms, and the
+options, which are keyword-headed and add no level themselves."
+  (plain-children
+   (append (loop for slot in (cst-elements (fourth elements))
+                 append (slot-initform-forms slot))
+           (nthcdr 4 elements))))
+
+(defun struct-definition-children (elements)
+  "(defstruct name-and-options slot...): the default of each (name default
+...) slot."
+  (plain-children
+   (loop for slot in (cddr elements)
+         when (cst-list-p slot)
+           collect (second (cst-elements slot)))))
+
+(defun method-option-body (option-cst)
+  "The body of a DEFGENERIC option (:method qualifier* lambda-list form...)."
+  (rest (member-if (lambda (element)
+                     (and (typep element 'cst:cst)
+                          (cst:proper-list-p element)))
+                   (rest (cst-elements option-cst)))))
+
+(defun generic-definition-children (elements)
+  "(defgeneric name lambda-list option...): only :METHOD options hold code."
+  (plain-children
+   (loop for option in (cdddr elements)
+         when (cst-symbol-named-p (first (cst-elements option)) "METHOD")
+           append (method-option-body option))))
+
+(defun definition-form-children (name elements)
+  (cond ((member name '("DEFVAR" "DEFPARAMETER" "DEFCONSTANT"
+                        "DEFINE-SYMBOL-MACRO")
+                 :test #'string=)
+         (plain-children (cddr elements)))
+        ((member name '("DEFCLASS" "DEFINE-CONDITION") :test #'string=)
+         (class-definition-children elements))
+        ((string= name "DEFSTRUCT")
+         (struct-definition-children elements))
+        ((string= name "DEFGENERIC")
+         (generic-definition-children elements))
+        ((member name '("DEFTYPE" "DEFINE-COMPILER-MACRO"
+                        "DEFINE-SETF-EXPANDER")
+                 :test #'string=)
+         ;; (deftype name lambda-list form...)
+         (plain-children (cdddr elements)))
+        ((string= name "DEFSETF")
+         ;; (defsetf name lambda-list (store-variable...) form...)
+         (plain-children (nthcdr 4 elements)))
+        (t
+         '())))
+
 (defun special-form-children (name elements)
   (cond ((member name '("LET" "LET*" "SYMBOL-MACROLET") :test #'string=)
          (let-like-children elements))
@@ -224,6 +297,8 @@ any leading keyword options. A docstring is an atom and is never walked."
            (plain-children elements))
           ((member name +never-walked-form-names+ :test #'string=)
            '())
+          ((definition-form-cst-p cst)
+           (definition-form-children name elements))
           (t
            (special-form-children name elements)))))
 
