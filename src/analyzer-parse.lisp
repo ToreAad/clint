@@ -3,6 +3,14 @@
 (defclass analyzer-cst-client (eclector.concrete-syntax-tree:cst-client)
   ())
 
+(defun standard-package-indicator-p (package-indicator)
+  "True if PACKAGE-INDICATOR names COMMON-LISP or KEYWORD, the two packages
+every image has with the same symbols."
+  (let ((package (find-package package-indicator)))
+    (and package
+         (or (eq package (find-package "COMMON-LISP"))
+             (eq package (find-package "KEYWORD"))))))
+
 (defmethod eclector.reader:interpret-symbol
     ((client analyzer-cst-client)
      (input-stream t)
@@ -10,11 +18,12 @@
      (symbol-name t)
      (internp t))
   (declare (ignore input-stream internp))
-  ;; Keep reading when source refers to packages that are not loaded in the
-  ;; analyzer image yet. The analyzer only needs a stable symbol placeholder to
-  ;; keep walking the CST; package identity for these unresolved symbols is not
-  ;; required for the current rule set.
-  (if (find-package package-indicator)
+  ;; A qualified symbol is looked up for real only in COMMON-LISP and
+  ;; KEYWORD. Any other package may be missing from the analyzer image, or
+  ;; present in another version, or be a different package under the same
+  ;; nickname; looking the symbol up there would make the result depend on
+  ;; the image (backlog 025). The rules only need a stable placeholder.
+  (if (standard-package-indicator-p package-indicator)
       (call-next-method)
       (let ((placeholder (make-symbol symbol-name)))
         ;; Remember the qualifier so duplicate-definition can tell

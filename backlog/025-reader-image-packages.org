@@ -1,6 +1,6 @@
 #+TITLE: 025 Read symbols without consulting the analyzer image's packages
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix the findings of the 2026-12-29 review
 :DEPENDS: 023
 :CREATED: [2026-12-29 Tue]
@@ -29,3 +29,20 @@ be loaded in the clint image.
   =reader-error: Symbol named "WHATEVER" not found in the SB-INT package=.
   A project whose local nickname is =a= or =cst= hits the same error for
   any symbol the real package lacks.
+
+* Results
+- =interpret-symbol= now looks a qualified symbol up for real only when the
+  qualifier names =common-lisp= or =keyword=. Every other qualified symbol
+  is a placeholder that keeps its qualifier, as symbols of unloaded packages
+  already were.
+- Side effect, intended: =cl-user::name= keeps its qualifier too. Before, it
+  was interned in the image's =cl-user= and then taken for an unqualified
+  symbol whenever =*package*= was =cl-user=.
+- Consequence, documented: a package and its nickname are two qualifiers,
+  so =alexandria:foo= and =a:foo= are not compared by
+  =duplicate-definition=. Before, they were the same symbol only if the
+  image happened to have Alexandria.
+- Docs: docs/analyzer-contract.md, "Reading" and "Definition Records".
+- Test: =analyzer-reads-qualified-symbols-without-the-image-packages= with
+  fixture =tests/fixtures/clean/qualified-symbols-in-image-packages.lisp=.
+  Path =src/analyzer-parse.lisp=, recorded 2026-12-29.

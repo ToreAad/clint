@@ -1832,6 +1832,20 @@
     (is (equal '(:lines 12 :forms 8)
                (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
 
+(test analyzer-reads-qualified-symbols-without-the-image-packages
+  ;; Backlog 025: SB-INT and UIOP are in the image; the symbols are not.
+  (is (null (analyze-fixture
+             "clean/qualified-symbols-in-image-packages.lisp")))
+  ;; A qualifier is kept as written, CL-USER included.
+  (uiop:with-temporary-file (:pathname path :type "lisp" :stream stream)
+    (format stream "(defun cl-user::twice () 1)~%(defun twice () 2)~%(defun uiop:twice () 3)~%")
+    (finish-output stream)
+    :close-stream
+    (is (equal '("cl-user::twice" "twice" "uiop::twice")
+               (mapcar #'clint/analyzer:definition-record-key
+                       (clint/analyzer:analysis-result-definitions
+                        (clint/analyzer:analyze-file path)))))))
+
 (test analyzer-reads-coal-files-as-coalton
   (let* ((diagnostics (analyze-fixture "coalton/lint/findings.coal"))
          (nesting (diagnostics-for-rule "nesting-depth" diagnostics)))

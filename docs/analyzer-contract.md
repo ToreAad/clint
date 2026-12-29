@@ -66,7 +66,7 @@ See backlog item 020. A top-level test definition is a definition for attributio
 
 - `clint/analyzer:analyze-file` also returns the file's definition records (`analysis-result-definitions`): namespace, key, label and span of each top-level definition, found by walking top-level forms and the bodies of top-level `progn`, `eval-when` and `locally`, and tracking `in-package`. It takes `:definers` for project-specific defining macros.
 - The `duplicate-definition` rule is the one rule computed across files, by the CLI after all files are analyzed. Its diagnostics are `error` severity, carry `definition_name` (the key, e.g. `shop::order-total`), `measured.definitions` and a `locations` array with every definition's `path`, `line` and `column`. `locations` is a new optional JSON field, present only on this rule.
-- Placeholders for symbols in packages the analyzer image does not have keep their written qualifier, so `foo:bar` and `baz:bar` stay distinct.
+- Placeholders for package-qualified symbols (see "Reading") keep their written qualifier, so `foo:bar` and `baz:bar` stay distinct. A package and its nickname are two qualifiers: `alexandria:foo` and `a:foo` are not compared.
 
 ## Coalton (added 2026-12-29)
 
@@ -100,3 +100,4 @@ See backlog items 023 and 025. A linted file is data: reading it must not run it
 
 - `#.(form)` is never evaluated. It reads as an uninterned placeholder symbol, and analysis continues with the rest of the file.
 - `#+` and `#-` are decided against the analyzer image's `*features*`; the form not chosen is not read.
+- A package-qualified symbol is looked up only in `common-lisp` and `keyword`. Every other qualified symbol reads as an uninterned placeholder that remembers its qualifier as written, whether or not the analyzer image has a package of that name. `sb-int:anything` and `my-nickname:anything` therefore read the same in every build of clint.
