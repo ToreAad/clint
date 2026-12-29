@@ -1,6 +1,6 @@
 #+TITLE: 024 Report dense-branch lines and forms the right way round
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix the findings of the 2026-12-29 review
 :CREATED: [2026-12-29 Tue]
 :END:
@@ -23,3 +23,15 @@ count as =forms=.
 * Evidence
 - 2026-12-29: =(when x (a) (b) (c) / (d) (e) (f) / (g) (h) (i))= reported
   =measured lines=9 forms=3=.
+
+* Results
+- =maybe-dense-branch-diagnostic= passed the form count as the line count
+  and the reverse. The comparison against the thresholds was already right,
+  so which branches are reported does not change; only =measured.lines= and
+  =measured.forms= swap back.
+- No existing test or README example changes: every fixture had as many
+  forms as lines (=lines=9 forms=9=), which is how the swap went unnoticed.
+- Test: =analyzer-reports-dense-branch-lines-and-forms-apart= with fixture
+  =tests/fixtures/findings/dense-branch-few-lines.lisp= (9 forms on 3
+  lines).
+  Path =src/analyzer-rules.lisp=, recorded 2026-12-29.

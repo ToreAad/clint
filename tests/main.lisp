@@ -1822,6 +1822,16 @@
                (diagnostic-definition-names "inline-call-chain"
                                             diagnostics)))))
 
+(test analyzer-reports-dense-branch-lines-and-forms-apart
+  ;; Backlog 024: nine forms on three lines.
+  (let ((diagnostic (find-diagnostic
+                     "dense-branch"
+                     (analyze-fixture "findings/dense-branch-few-lines.lisp"))))
+    (is (equal '(:lines 3 :forms 9)
+               (clint/analyzer:analysis-diagnostic-measured diagnostic)))
+    (is (equal '(:lines 12 :forms 8)
+               (clint/analyzer:analysis-diagnostic-threshold diagnostic)))))
+
 (test analyzer-reads-coal-files-as-coalton
   (let* ((diagnostics (analyze-fixture "coalton/lint/findings.coal"))
          (nesting (diagnostics-for-rule "nesting-depth" diagnostics)))

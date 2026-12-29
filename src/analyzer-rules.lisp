@@ -461,7 +461,7 @@ a DEFINE (backlog 021)."
   (when (and span
              (or (> forms-count max-branch-forms)
                  (> lines-count max-branch-lines)))
-    (make-dense-branch-diagnostic path span forms-count lines-count
+    (make-dense-branch-diagnostic path span lines-count forms-count
                                   max-branch-lines max-branch-forms
                                   :definition-context definition-context)))
 
