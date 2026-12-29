@@ -1,6 +1,6 @@
 #+TITLE: 035 Widen dense-branch and inline-call-chain coverage
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix the findings of the 2026-12-29 review
 :DEPENDS: 026
 :CREATED: [2026-12-29 Tue]
@@ -20,3 +20,26 @@ The two rules see the branches and chains a reader of the code would.
 * Acceptance criteria
 - A dense =etypecase= clause is reported.
 - The decision on multi-argument chains is recorded with measurements.
+
+* Results
+- =dense-branch= now also reads the clauses of =ecase=, =ccase=,
+  =typecase=, =etypecase= and =ctypecase= (same shape as =case=), and of
+  =handler-case=, whose clause body starts after the variable list.
+- Measured 2026-12-30 over clint =src=, Alexandria, Hunchentoot, cl-ppcre
+  and Eclector together: =dense-branch= 102 to 118. The 16 new ones are
+  =etypecase= and =ecase= clauses in cl-ppcre's =convert.lisp= and
+  =repetition-closures.lisp=, Eclector's =macro-functions.lisp= and the
+  like. No other rule changes.
+- Decision: =inline-call-chain= keeps following only a call's single nested
+  call. Following the deepest argument instead was built and measured on
+  the same input: 100 findings become 343, and clint's own =src= goes from
+  13 to 63. Nearly all of the new ones are trees such as
+  =(append (list (f x)) (g (h y)))=, where there is no one intermediate
+  result to name, and deep ones are already reported by =nesting-depth=.
+  The rule is now stated in docs/analyzer-contract.md.
+- Not done: Alexandria's =switch= and =if-let=, and other library macros.
+  That needs configurable branch forms; no item yet.
+- Docs: docs/analyzer-contract.md, "Locked Decisions".
+- Test: =analyzer-reports-dense-typecase-and-handler-case-clauses= with
+  fixture =tests/fixtures/findings/dense-typecase-and-handler-case.lisp=.
+  Path =src/analyzer-rules.lisp=, recorded 2026-12-30.

@@ -1878,6 +1878,20 @@
                        (clint/analyzer:analysis-result-definitions
                         (clint/analyzer:analyze-file path)))))))
 
+(test analyzer-reports-dense-typecase-and-handler-case-clauses
+  ;; Backlog 035: only IF, WHEN, UNLESS, COND and CASE were looked at.
+  (let ((diagnostics (analyze-fixture
+                      "findings/dense-typecase-and-handler-case.lisp")))
+    (is (equal '("dense-branch" "dense-branch")
+               (diagnostic-rule-ids diagnostics)))
+    (is (equal '("describe-value" "guarded")
+               (diagnostic-definition-names "dense-branch" diagnostics)))
+    ;; The handler clause is measured from its first body form, past the
+    ;; (condition) variable list.
+    (is (equal '(:lines 3 :forms 9)
+               (clint/analyzer:analysis-diagnostic-measured
+                (second diagnostics))))))
+
 (test analyzer-reads-coal-files-as-coalton
   (let* ((diagnostics (analyze-fixture "coalton/lint/findings.coal"))
          (nesting (diagnostics-for-rule "nesting-depth" diagnostics)))

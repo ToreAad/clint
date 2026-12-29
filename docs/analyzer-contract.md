@@ -15,6 +15,8 @@ This document locks the first-release analyzer contract for the `clint` reposito
 - Parse-failure policy: parse- and reader-stage failures stop analysis for that file at the first failure, while later files in the same invocation still continue.
 - Ambiguous forms: treat macros and reader-conditionals conservatively. Only known built-in structural forms are analyzed structurally; ambiguous forms are skipped rather than guessed.
 - Function-like definitions in v1: top-level `defun`, `defmacro`, and `defmethod`. Since 2026-11-21 (backlog 020), top-level test definitions count too; see "Test Definitions" below.
+- `dense-branch` looks at the branches of `if`, `when`, `unless`, `cond`, `case` and, since 2026-12-30 (backlog 035), `ecase`, `ccase`, `typecase`, `etypecase`, `ctypecase` and `handler-case`.
+- `inline-call-chain` measures a chain, not a tree: it follows an argument only when it is the call's one nested call. `(f (g (h (i x))) y)` has depth 4; `(f (g (h (i x))) (j y))` has depth 1, because `f` combines two results. Depth of nesting as such is `nesting-depth`'s business. This was measured and kept on 2026-12-30 (backlog 035).
 - Initial MVP rules: `nesting-depth`, `definition-length`, `dense-branch`, and `inline-call-chain`. Added since: `duplicate-definition` (cross-file, see below).
 - Deferred rules: `binding-overload` and `multi-responsibility` stay out of the first release unless later work proves they are cheap and low-noise.
 

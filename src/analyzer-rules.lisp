@@ -559,6 +559,19 @@ key or a lambda list for a call, and none skips a form."
                                        max-branch-forms
                                        definition-context)))
 
+(defun handler-clause-branch-diagnostics-for-elements
+    (path source-index elements max-branch-lines max-branch-forms
+     definition-context)
+  "HANDLER-CASE: each clause after the guarded form is (type (var) form...)."
+  (loop for clause in (cddr elements)
+        for body = (and (cst-list-p clause)
+                        (cddr (cst-elements clause)))
+        when body
+          collect (analyze-body-branch path source-index body
+                                       max-branch-lines
+                                       max-branch-forms
+                                       definition-context)))
+
 (defun dense-branch-diagnostics-for-cst (path source-index cst
                                          max-branch-lines max-branch-forms
                                          definition-context)
@@ -588,13 +601,19 @@ key or a lambda list for a call, and none skips a form."
                                                          max-branch-lines
                                                          max-branch-forms
                                                          definition-context))
-                  ((member head '(cond case) :test #'eq)
+                  ((member head '(cond case ecase ccase
+                                  typecase etypecase ctypecase)
+                           :test #'eq)
                    (clause-branch-diagnostics-for-elements path
                                                            source-index
                                                            elements
                                                            max-branch-lines
                                                            max-branch-forms
                                                            definition-context))
+                  ((eq head 'handler-case)
+                   (handler-clause-branch-diagnostics-for-elements
+                    path source-index elements
+                    max-branch-lines max-branch-forms definition-context))
                   (t
                    '())))))
 
