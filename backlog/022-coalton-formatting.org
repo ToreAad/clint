@@ -1,0 +1,76 @@
+#+TITLE: 022 Format Coalton
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Lint and format Coalton
+:DEPENDS: 021
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+=clint format= reindents Coalton code, in =.coal= files and inside
+=coalton-toplevel= blocks, and =clint format --check= says whether anything
+would change.
+
+* Scope
+- A =format= command over the same path selection as linting, with
+  =--check=.
+- Indentation only: the formatter changes the whitespace at the start and
+  end of a line and nothing else.
+- Lisp outside Coalton is not formatted.
+
+* Acceptance criteria
+- Formatting twice gives the same text as formatting once.
+- A Lisp file without Coalton is returned unchanged, and so are the Lisp
+  lines, strings, =#|= comments and line endings of a file with Coalton.
+- =--check= writes nothing and exits 1 when a file would change.
+- A file with unbalanced parentheses is reported with a line and column and
+  left alone.
+
+* Results
+- New system =clint/formatter= (=src/formatter-scan.lisp=,
+  =src/formatter-indent.lisp=, =src/formatter.lisp=) with no dependencies,
+  and =src/cli-format.lisp= for the command.
+- Decision: the formatter has its own scanner instead of using the
+  analyzer's Eclector parse. A formatter has to keep what the reader drops
+  (comments, forms behind =#+=) and must not do what the reader does
+  (intern symbols, run =#.=).
+- Decision: it never moves a line break. That makes it safe to run on any
+  file, and leaves line-breaking, a matter of taste, to the author.
+- Decision: quoted and backquoted lists are not searched for Coalton, so a
+  macro that builds a =coalton-toplevel= form is left alone.
+- Decision: the body of a =lisp= form is not reindented by Lisp rules; its
+  lines move with the form. Lisp indentation depends on macros the formatter
+  cannot see.
+- Decision: under an operator without a rule, a line indented by exactly 2
+  is kept as a body line. Without this the bodies of a project's own macros
+  were realigned as arguments. It also keeps both layouts of =do= found in
+  the Coalton repository (117 blocks indent the lines after a bare =(do= by
+  1, 9 by 2).
+- Calibration, 2026-12-29, on the Coalton repository at nixpkgs' 20260101
+  snapshot (281 =.lisp= and =.coal= files, 63,218 lines): no file fails to
+  scan, every result is a fixed point, and apart from tabs and trailing
+  whitespace the indentation of 217 lines in 50 files changes. Those read
+  as inconsistencies in the source: =coalton-toplevel= bodies indented by 1
+  in =library/functions.lisp= and =benchmarks/gabriel-benchmarks/stak.lisp=,
+  bodies of =fn= and =lisp= that are off by one or more, and the like.
+  The rules were adjusted against this corpus: =cond= clause layout, =do=,
+  body forms always at 2, =;;;= comments left alone.
+- Docs: README, "Coalton" / "Formatting"; docs/analyzer-contract.md,
+  "Coalton" / "Formatter".
+- Tests: =formatter-reindents-coalton-in-lisp-files=,
+  =formatter-reindents-coal-files=, =formatter-is-idempotent=,
+  =formatter-keeps-strings-comments-and-line-endings=,
+  =formatter-reads-characters-and-escaped-symbols-as-atoms=,
+  =formatter-rejects-unbalanced-source=,
+  =main-format-check-reports-without-writing=,
+  =main-format-rewrites-files-in-place=,
+  =main-format-reports-files-it-cannot-format=,
+  =main-format-rejects-lint-options=. Fixtures in
+  =tests/fixtures/coalton/format=.
+  Recorded 2026-12-29.
+
+* Open
+- No config for extra body forms yet (=dotimes= and =dolist= are built in;
+  other macros rely on the keep-2 rule).
+- No =--diff= output.
+- Lisp formatting is out of scope.

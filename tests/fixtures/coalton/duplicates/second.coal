@@ -1,0 +1,3 @@
+(package clint-fixtures/coalton-shared)
+
+(define (answer) 43)

@@ -33,6 +33,8 @@
 (defstruct cli-arguments
   help-requested-p
   quickstart-requested-p
+  format-requested-p
+  format-check-p
   input-paths
   include-globs
   exclude-globs
@@ -64,10 +66,11 @@
 (defparameter +summary-views+ '("all" "definition" "file" "rule")
   "Values of --summary-by: which bucket lists a summary shows.")
 (defparameter +quickstart-command+ "quickstart")
+(defparameter +format-command+ "format")
 (defparameter +known-output-formats+ '("text" "grouped-text" "json"))
 (defparameter +known-fail-on-levels+ '("note" "warning" "error" "none"))
 (defparameter +known-profile-names+ clint/analyzer::+known-profile-names+)
-(defparameter +discoverable-source-types+ '("lisp" "asd"))
+(defparameter +discoverable-source-types+ '("lisp" "asd" "coal"))
 (defparameter +built-in-ignored-directory-names+
   '(".git" ".qlot" ".ergo" ".serena" "vendor" "node_modules"))
 (defparameter *project-config-file-name* ".clint.json")
@@ -214,6 +217,8 @@
 
 (defun cli-arguments-quickstart-compatible-p (result)
   (and (null (cli-arguments-input-paths result))
+       (not (cli-arguments-format-requested-p result))
+       (not (cli-arguments-format-check-p result))
        (null (cli-arguments-enable-disable-operations result))
        (null (cli-arguments-profile result))
        (null (cli-arguments-output-format result))
@@ -313,6 +318,9 @@
     ((string= option "--summary")
      (setf (cli-arguments-summary-requested-p result) t)
      index)
+    ((string= option "--check")
+     (setf (cli-arguments-format-check-p result) t)
+     index)
     (t
      nil)))
 
@@ -392,6 +400,13 @@
             (string= argument +quickstart-command+))
        (setf (cli-arguments-quickstart-requested-p result) t)
        (values index nil))
+      ((and parsing-options-p
+            (not (cli-arguments-format-requested-p result))
+            (null (cli-arguments-input-paths result))
+            (string= argument +format-command+))
+       ;; A command only as the first word: ./format is always a path.
+       (setf (cli-arguments-format-requested-p result) t)
+       (values index parsing-options-p))
       ((and parsing-options-p (string= argument "--"))
        (values index nil))
       ((and parsing-options-p
@@ -403,7 +418,33 @@
        (push argument (cli-arguments-input-paths result))
        (values index parsing-options-p)))))
 
+(defun cli-arguments-lint-only-options-p (result)
+  "True if RESULT has an option that shapes lint findings or their report."
+  (or (cli-arguments-summary-requested-p result)
+      (cli-arguments-summary-top result)
+      (string/= (cli-arguments-summary-view result) "all")
+      (cli-arguments-baseline-path result)
+      (cli-arguments-write-baseline-path result)
+      (cli-arguments-output-format result)
+      (cli-arguments-fail-on result)
+      (cli-arguments-profile result)
+      (cli-arguments-enable-disable-operations result)
+      (cli-arguments-definition-length-warning-threshold result)
+      (cli-arguments-nesting-depth-warning-threshold result)
+      (cli-arguments-max-branch-lines result)
+      (cli-arguments-max-branch-forms result)
+      (cli-arguments-max-inline-call-depth result)))
+
+(defun validate-format-arguments (result)
+  (when (and (cli-arguments-format-check-p result)
+             (not (cli-arguments-format-requested-p result)))
+    (usage-error "--check only applies to the format command"))
+  (when (and (cli-arguments-format-requested-p result)
+             (cli-arguments-lint-only-options-p result))
+    (usage-error "format takes paths, --check, --include, --exclude and --git-tracked only")))
+
 (defun validate-cli-arguments (result)
+  (validate-format-arguments result)
   (when (and (or (cli-arguments-summary-top result)
                  (string/= (cli-arguments-summary-view result) "all"))
              (not (cli-arguments-summary-requested-p result)))

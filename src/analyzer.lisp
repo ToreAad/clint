@@ -84,29 +84,32 @@ DEFINERS are extra defining forms (DEFINER objects) for the definition
 records the duplicate-definition rule compares across files."
   (multiple-value-bind (source-path content source-index)
       (read-source-file-context path)
-    (multiple-value-bind (forms diagnostics parse-failed-p failure-type)
-        (parse-top-level-forms source-path source-index content)
-      (unless parse-failed-p
-        (multiple-value-setq (diagnostics failure-type)
-          (analyze-file-diagnostics source-path
-                                    source-index
-                                    forms
-                                    definition-length-warning-threshold
-                                    definition-length-error-threshold
-                                    nesting-depth-warning-threshold
-                                    nesting-depth-error-threshold
-                                    max-branch-lines
-                                    max-branch-forms
-                                    max-inline-call-depth)))
-      (multiple-value-bind (definitions definitions-failure)
-          (unless (or parse-failed-p failure-type)
-            (file-definitions-or-failure source-path source-index forms definers))
-        (when definitions-failure
-          (setf diagnostics (append diagnostics (list definitions-failure))
-                failure-type :analyzer-runtime))
-        (build-analysis-result source-path
-                               forms
-                               diagnostics
-                               parse-failed-p
-                               failure-type
-                               definitions)))))
+    ;; A .coal file is Coalton throughout (src/analyzer-coalton.lisp).
+    (let ((*dialect* (if (coalton-source-path-p source-path) :coalton :lisp)))
+      (multiple-value-bind (forms diagnostics parse-failed-p failure-type)
+          (parse-top-level-forms source-path source-index content)
+        (unless parse-failed-p
+          (multiple-value-setq (diagnostics failure-type)
+            (analyze-file-diagnostics source-path
+                                      source-index
+                                      forms
+                                      definition-length-warning-threshold
+                                      definition-length-error-threshold
+                                      nesting-depth-warning-threshold
+                                      nesting-depth-error-threshold
+                                      max-branch-lines
+                                      max-branch-forms
+                                      max-inline-call-depth)))
+        (multiple-value-bind (definitions definitions-failure)
+            (unless (or parse-failed-p failure-type)
+              (file-definitions-or-failure source-path source-index forms
+                                           definers))
+          (when definitions-failure
+            (setf diagnostics (append diagnostics (list definitions-failure))
+                  failure-type :analyzer-runtime))
+          (build-analysis-result source-path
+                                 forms
+                                 diagnostics
+                                 parse-failed-p
+                                 failure-type
+                                 definitions))))))

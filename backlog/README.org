@@ -99,3 +99,31 @@ Improve =clint= based on the concrete usability feedback captured in =clint-feed
 | 018 | [[file:018-markup-nesting.org][Count markup nesting separately from logic nesting]]          | DONE   |
 | 019 | [[file:019-test-framework-forms.org][Count test-framework forms like definitions and wrappers]] | DONE   |
 | 020 | [[file:020-test-definition-names.org][Attribute findings inside a test to that test]]            | DONE   |
+
+* Lint and format Coalton
+:PROPERTIES:
+:STATUS: DONE
+:CREATED: [2026-12-29 Tue]
+:END:
+
+** Context
+- Coalton code lives in =coalton-toplevel= blocks of Lisp files and in
+  =.coal= files. clint read a block as one Lisp form: one finding per block,
+  no definition names, types and patterns counted as calls.
+- Make the existing rules understand Coalton, and add a formatter for it.
+
+** References
+- Analyzer contract: docs/analyzer-contract.md, "Coalton"
+- Coalton style guide: =docs/style-guide.md= in the Coalton repository
+
+** Planning notes
+- Coalton is read by the Lisp reader, so linting is a dialect switch inside
+  the existing analyzer, not a second parser.
+- The formatter is a separate system with its own scanner: it must keep
+  comments and must not evaluate anything.
+
+** Items
+| #   | Item                                                        | Status |
+|-----+-------------------------------------------------------------+--------|
+| 021 | [[file:021-coalton-linting.org][Lint Coalton as Coalton]]   | DONE   |
+| 022 | [[file:022-coalton-formatting.org][Format Coalton]]         | DONE   |

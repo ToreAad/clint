@@ -49,16 +49,22 @@
          (or (member name +wrapper-form-names+ :test #'string=)
              (with-macro-name-p name)))))
 
-(defun nesting-weight (cst)
-  "1 if CST adds a level of nesting, else 0."
+(defun lisp-nesting-weight (cst)
   (if (and (cst-head-symbol cst)
            (not (function-like-definition-cst-p cst))
            (not (test-definition-cst-p cst))
            (not (assertion-cst-p cst))
            (not (wrapper-cst-p cst))
-           (not (markup-cst-p cst)))
+           (not (markup-cst-p cst))
+           (not (coalton-block-cst-p cst)))
       1
       0))
+
+(defun nesting-weight (cst)
+  "1 if CST adds a level of nesting, else 0."
+  (if (coalton-dialect-p)
+      (coalton-nesting-weight cst)
+      (lisp-nesting-weight cst)))
 
 ;;; Children: the forms directly inside a form, each paired with the extra
 ;;; depth it sits at (1 for the body of a local function, else 0).
@@ -208,6 +214,8 @@ any leading keyword options. A docstring is an atom and is never walked."
         (name (cst-head-name cst)))
     (cond ((null elements)
            '())
+          ((coalton-dialect-p)
+           (coalton-nesting-children cst))
           ((function-like-definition-cst-p cst)
            (plain-children (definition-body-csts cst)))
           ((test-definition-cst-p cst)
@@ -264,28 +272,39 @@ any leading keyword options. A docstring is an atom and is never walked."
          (label (nesting-path-label cst 0))
          (path (if label (cons label node-path) node-path)))
     (note-nesting-node walk cst parent-depth node-depth path)
-    (loop for (child . extra) in (nesting-children cst)
-          do (walk-nesting walk child (+ node-depth extra)
-                           (if (plusp extra)
-                               (cons (nesting-path-label child extra) path)
-                               path)))))
+    ;; The children are found in CST's dialect and walked in theirs.
+    (let ((children (nesting-children cst))
+          (*dialect* (dialect-inside cst)))
+      (loop for (child . extra) in children
+            do (walk-nesting walk child (+ node-depth extra)
+                             (if (plusp extra)
+                                 (cons (nesting-path-label child extra) path)
+                                 path))))))
 
 ;;; Guidance
 
 (defparameter +conditional-names+
   '("if" "when" "unless" "cond" "case" "ecase" "ccase" "typecase"
-    "etypecase" "ctypecase" "when-let" "when-let*" "if-let" "if-let*"))
+    "etypecase" "ctypecase" "when-let" "when-let*" "if-let" "if-let*"
+    "match"))
 
 (defparameter +iteration-names+
   '("loop" "dolist" "dotimes" "do" "do*" "mapcar" "mapc" "mapcan" "maphash"
     "map" "reduce" "remove-if" "remove-if-not" "find-if" "some" "every"))
+
+(defparameter +coalton-iteration-names+
+  '("loop" "while" "while-let" "for" "rec" "map" "fold" "foldr" "filter"
+    "dotimes" "dolist"))
+
+(defun iteration-names ()
+  (if (coalton-dialect-p) +coalton-iteration-names+ +iteration-names+))
 
 (defun count-path-members (path names)
   (count-if (lambda (label) (member label names :test #'string=)) path))
 
 (defun iteration-before-end-p (path)
   (let ((position (position-if (lambda (label)
-                                 (member label +iteration-names+
+                                 (member label (iteration-names)
                                          :test #'string=))
                                path)))
     (and position
@@ -293,13 +312,16 @@ any leading keyword options. A docstring is an atom and is never walked."
 
 (defun inner-lambda-p (path)
   "True when a LAMBDA or local function sits below other logic in PATH."
-  (let ((position (or (position "lambda" path :test #'string=)
+  (let ((position (or (position (if (coalton-dialect-p) "fn" "lambda") path
+                                :test #'string=)
                       (position "local function" path :test #'string=))))
     (and position (plusp position))))
 
 (defun nesting-suggestion (path)
   "A concrete refactoring hint for the deepest PATH through a definition."
-  (cond ((inner-lambda-p path)
+  (cond ((and (inner-lambda-p path) (coalton-dialect-p))
+         "give the inner FN a name: DEFINE it at top level and pass it by name")
+        ((inner-lambda-p path)
          "give the inner LAMBDA or local function a name: make it a top-level function and pass it by name")
         ((>= (count-path-members path +conditional-names+) 3)
          "flatten the nested conditionals: combine tests with AND or a single COND, or move the inner branch into a helper that returns early")
@@ -369,9 +391,9 @@ any leading keyword options. A docstring is an atom and is never walked."
 
 (defun nesting-depth-diagnostics-for-forms (path source-index forms
                                             warning-threshold error-threshold)
-  (loop for form in forms
-        for cst = (parsed-form-cst form)
-        when (cst-list-p cst)
-          append (nesting-diagnostics-for-cst path source-index cst
-                                              warning-threshold
-                                              error-threshold)))
+  (loop for unit in (analysis-units forms)
+        append (with-analysis-unit (cst unit)
+                 (when (cst-list-p cst)
+                   (nesting-diagnostics-for-cst path source-index cst
+                                                warning-threshold
+                                                error-threshold)))))

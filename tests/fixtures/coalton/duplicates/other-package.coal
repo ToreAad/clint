@@ -1,0 +1,3 @@
+(package clint-fixtures/coalton-other)
+
+(define answer 44)

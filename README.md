@@ -2,6 +2,8 @@
 
 `clint` is a readability-oriented Common Lisp analyzer for SBCL/Common Lisp source files. It reports spans that are likely worth simplifying and emits stable raw text or JSON diagnostics, plus opt-in summary views for terminal, editor, and agent workflows.
 
+It also lints and formats [Coalton](https://coalton-lang.github.io/): `.coal` files and the `coalton-toplevel` blocks of Lisp files. See [Coalton](#coalton).
+
 The locked first-release analyzer contract lives in `docs/analyzer-contract.md`.
 
 ## What `clint` checks
@@ -47,6 +49,58 @@ Parse, reader, and analyzer-runtime failures are reported as `parse-error`, `rea
 Names include their package: an explicit qualifier (`shop::total`) or else the file's latest `in-package`, so `print-order` in two packages is not a duplicate. Each duplicate after the first (in path and line order) is reported at its own location; the message and the JSON `locations` array (`path`, `line`, `column`) name every definition.
 
 Projects can add their own defining macros under `rules.duplicate-definition.definers`, keyed by the macro's name (package ignored). `namespace` is any label; `key` (default `[1]`) lists what identifies a definition: a number N is the Nth argument, and `{"arg": N, "keyword": "method", "default": "get"}` is the value of `:method` in the list that is the Nth argument, or the default. With the example config above, `(define-route "/login" (:public t) ...)` and `(define-route "/login" () ...)` clash as route `get "/login"`, while a `:method :post` route with the same path does not.
+
+## Coalton
+
+`clint` reads Coalton as Coalton in three places: all of a `.coal` file, the forms inside `(coalton-toplevel ...)` and `(coalton ...)` in a Lisp file, and nowhere else. Inside Coalton, the body of a `(lisp Type (vars) ...)` form is Lisp again. Directories recurse into `*.coal` files as they do into `*.lisp` and `*.asd`.
+
+### Linting
+
+The five rules and their thresholds are the same; what a form means is Coalton's:
+
+- Each `define` is a definition, including each method of a `define-instance`: its findings carry its name, `definition-length` measures it, and it is ranked in `--summary-by definition`. `nesting-depth` reports per `define`, not once per `coalton-toplevel` block.
+- `nesting-depth` counts `match`, `if`, `when`, `unless`, `cond`, `fn`, the loops (`while`, `while-let`, `for`, `loop`, `rec`) and calls. `let`, `do`, `progn`, `the`, `lisp` and `unwind-protect` add no level.
+- Patterns, parameter lists, binding names, `(x <- value)` binds and types are not expressions: `((Some x) ...)` is not a call to `Some`, and `(declare f (List (Optional Integer) -> Integer))` is not a call chain.
+- `dense-branch` measures the branches of `if`, `when`, `unless`, `cond` and the clauses of `match`.
+- `duplicate-definition` compares Coalton definitions across blocks and files, in namespaces of their own: `coalton value` (`define`), `coalton type` (`define-type`, `define-struct`, `define-type-alias`, `define-exception`, `define-resumption`) and `coalton class` (`define-class`). The package is the file's `in-package`, or the `(package ...)` form of a `.coal` file. Instance methods are not compared.
+
+```text
+src/shapes.coal:14:21: warning [nesting-depth] form is nested too deeply; consider extracting a helper or introducing intermediate bindings
+  detail: 2 forms in this definition cross the threshold, at lines 14, 15. Deepest path (9 levels): match > if > with-scaled > fn > match > describe > scale > shift > clamp.
+  suggestion: give the inner FN a name: DEFINE it at top level and pass it by name
+  hint: measured depth=6 deepest=9 locations=2; threshold warning=5 error=7
+```
+
+### Formatting
+
+```shell
+clint format src            # reindent the Coalton code in place
+clint format --check src    # change nothing; exit 1 if a file would change
+```
+
+`clint format` takes the same paths, `--include`, `--exclude` and `--git-tracked` as linting. It prints the files it changed (or would change) and exits `1` when `--check` finds one, or when a file has unbalanced parentheses and cannot be formatted.
+
+The formatter changes only the whitespace at the start and end of a line. It never moves a line break, so it cannot change what the code means:
+
+- Coalton lines are reindented with spaces (tabs are replaced), and trailing whitespace is removed.
+- Lisp is left exactly as written: a Lisp file without Coalton is never changed, and in a file with `coalton-toplevel` blocks only the lines inside the blocks are.
+- The lines of a multi-line string or `#| ... |#` comment, `;;;` comments, line endings (LF or CRLF), and quoted or backquoted templates such as `` `(coalton-toplevel ...) `` in a macro are kept.
+- The body of a `(lisp Type (vars) ...)` form moves with the form and keeps its shape.
+
+The indentation is the one Emacs and SLIME give the Coalton standard library:
+
+```lisp
+(define (classify value limit)        ; define, fn, match, let, when, unless,
+  (match value                        ; define-*, with-*: body indented by 2
+    ((None) "none")                   ; a clause lines up with the clause above
+    ((Some x)
+     (if (> x limit)                  ; a call: arguments line up
+         (describe x
+                   limit)
+         "ok"))))
+```
+
+For an operator without a rule of its own, such as one of your macros, a line already indented by 2 is taken for a body line and kept; any other line is aligned as an argument.
 
 ## Prerequisites
 
@@ -104,7 +158,7 @@ Analyze one file:
 clint.exe path\to\file.lisp
 ```
 
-Analyze multiple files or directories:
+Analyze multiple files or directories (directories recurse into `*.lisp`, `*.asd` and `*.coal` files):
 
 ```powershell
 clint.exe src tests
@@ -137,7 +191,7 @@ A summary also ranks top-level definitions, worst first (highest severity, then 
 clint.exe --summary --summary-by definition --top 10 src
 ```
 
-Findings outside any top-level `defun`, `defmacro`, `defmethod` or test definition (FiveAM `test`, Parachute `define-test`, rove `deftest`, ...) count in the file and rule rankings but not in the definition ranking.
+Findings outside any top-level `defun`, `defmacro`, `defmethod`, test definition (FiveAM `test`, Parachute `define-test`, rove `deftest`, ...) or Coalton `define` count in the file and rule rankings but not in the definition ranking.
 
 Select tracked files from the current Git worktree:
 
@@ -244,6 +298,13 @@ Supported CLI controls:
 - `--enable RULE_ID`
 - `--disable RULE_ID`
 
+The `format` command (see [Coalton](#coalton)) takes paths, `--check`, `--include`, `--exclude` and `--git-tracked`:
+
+- `clint format <path>...`
+- `clint format --check <path>...`
+
+`format` is a command only as the first word; write `./format` to lint a path of that name.
+
 Examples:
 
 ```powershell
@@ -266,6 +327,8 @@ clint.exe --git-tracked --include src/**
 - `2` for usage errors or internal tool failures
 
 The default failure level is `warning`. Parse diagnostics are `error` severity, so they fail the default threshold.
+
+`clint format` returns `0` when every file is formatted (or was, without `--check`), `1` when `--check` finds a file that would change or a file cannot be formatted, and `2` for usage errors.
 
 ## JSON Contract
 

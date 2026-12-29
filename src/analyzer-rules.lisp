@@ -269,15 +269,26 @@ FiveAM's TEST and DEF-TEST do not, so (test \"x\" ...) stays a call."
 
 (defun definition-context-for-cst (source-index cst)
   "The definition a top-level CST establishes for the findings inside it:
-DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
+DEFUN, DEFMACRO, DEFMETHOD, a test definition (backlog 020), or in Coalton
+a DEFINE (backlog 021)."
   (flet ((context (raw-name &optional test-p)
            (make-definition-context :name (definition-name-string raw-name)
                                     :span (cst-span source-index cst)
                                     :test-p test-p)))
-    (cond ((function-like-definition-cst-p cst)
+    (cond ((coalton-dialect-p)
+           (when (coalton-define-cst-p cst)
+             (context (coalton-definition-name-raw cst))))
+          ((function-like-definition-cst-p cst)
            (context (definition-name-raw cst)))
           ((test-definition-cst-p cst)
            (context (test-definition-name-raw cst) t)))))
+
+(defun measured-definition-cst-p (cst)
+  "True if definition-length measures CST."
+  (if (coalton-dialect-p)
+      (coalton-define-cst-p cst)
+      (or (function-like-definition-cst-p cst)
+          (test-definition-cst-p cst))))
 
 (defun definition-lambda-list-index (definition-cst)
   (let* ((elements (cst-elements definition-cst))
@@ -305,12 +316,14 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
           (cst:listify remaining-body))))))
 
 (defun cst-children-for-walk (cst)
-  (let ((elements (cst-elements cst)))
-    (when elements
-      (let ((head (cst-head-symbol cst)))
-        (if (member head +quoted-head-symbols+ :test #'eq)
-            '()
-            (rest elements))))))
+  (if (coalton-dialect-p)
+      (mapcar #'car (coalton-nesting-children cst))
+      (let ((elements (cst-elements cst)))
+        (when elements
+          (let ((head (cst-head-symbol cst)))
+            (if (member head +quoted-head-symbols+ :test #'eq)
+                '()
+                (rest elements)))))))
 
 (defun severity-rank (severity)
   (ecase severity
@@ -344,9 +357,12 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
   (stable-sort (copy-list diagnostics) #'diagnostic<))
 
 (defun ordinary-call-cst-p (cst)
-  (let ((head (cst-head-symbol cst)))
-    (and head
-         (not (member head +ordinary-structural-head-symbols+ :test #'eq)))))
+  (if (coalton-dialect-p)
+      (coalton-ordinary-call-cst-p cst)
+      (let ((head (cst-head-symbol cst)))
+        (and head
+             (not (member head +ordinary-structural-head-symbols+ :test #'eq))
+             (not (coalton-block-cst-p cst))))))
 
 (defun make-definition-length-diagnostic (path span measured-lines
                                           warning-threshold error-threshold
@@ -451,8 +467,7 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
 
 (defun definition-length-diagnostic-for-cst (path source-index cst
                                              warning-threshold error-threshold)
-  (when (or (function-like-definition-cst-p cst)
-            (test-definition-cst-p cst))
+  (when (measured-definition-cst-p cst)
     (let* ((definition-context (definition-context-for-cst source-index cst))
            (span (cst-span source-index cst))
            (measured-lines (and span (span-line-count span)))
@@ -471,13 +486,14 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
 (defun definition-length-diagnostics-for-forms (path source-index forms
                                                 warning-threshold error-threshold)
   (remove nil
-          (mapcar (lambda (form)
-                    (definition-length-diagnostic-for-cst path
-                                                          source-index
-                                                          (parsed-form-cst form)
-                                                          warning-threshold
-                                                          error-threshold))
-                  forms)))
+          (mapcar (lambda (unit)
+                    (with-analysis-unit (cst unit)
+                      (definition-length-diagnostic-for-cst path
+                                                            source-index
+                                                            cst
+                                                            warning-threshold
+                                                            error-threshold)))
+                  (analysis-units forms))))
 
 (defun if-branch-form-count (branch-cst)
   (if (and (typep branch-cst 'cst:cst)
@@ -560,6 +576,13 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
     (remove nil
             (cond ((null elements)
                    '())
+                  ((coalton-dialect-p)
+                   (coalton-dense-branch-diagnostics path
+                                                     source-index
+                                                     cst
+                                                     max-branch-lines
+                                                     max-branch-forms
+                                                     definition-context))
                   ((eq head 'if)
                    (if-branch-diagnostics-for-elements path
                                                        source-index
@@ -661,17 +684,20 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
                                              max-inline-call-depth
                                              depth-cache
                                              definition-context))
-    (dolist (child (cst-children-for-walk node))
-      (setf diagnostics
-            (walk-form-diagnostics diagnostics
-                                   path
-                                   source-index
-                                   child
-                                   max-branch-lines
-                                   max-branch-forms
-                                   max-inline-call-depth
-                                   depth-cache
-                                   definition-context))))
+    ;; The children are found in NODE's dialect and walked in theirs.
+    (let ((children (cst-children-for-walk node))
+          (*dialect* (dialect-inside node)))
+      (dolist (child children)
+        (setf diagnostics
+              (walk-form-diagnostics diagnostics
+                                     path
+                                     source-index
+                                     child
+                                     max-branch-lines
+                                     max-branch-forms
+                                     max-inline-call-depth
+                                     depth-cache
+                                     definition-context)))))
   diagnostics)
 
 (defun analyze-parsed-forms (path source-index forms
@@ -699,9 +725,8 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
                                    definition-length-error-threshold
                                    nesting-depth-warning-threshold
                                    nesting-depth-error-threshold))
-    (dolist (form forms)
-      (let* ((cst (parsed-form-cst form))
-             (definition-context (definition-context-for-cst source-index cst)))
+    (dolist (unit (analysis-units forms))
+      (with-analysis-unit (cst unit)
         (setf diagnostics
               (walk-form-diagnostics diagnostics
                                      path
@@ -711,5 +736,6 @@ DEFUN, DEFMACRO, DEFMETHOD, or a test definition (backlog 020)."
                                      max-branch-forms
                                      max-inline-call-depth
                                      depth-cache
-                                     definition-context))))
+                                     (definition-context-for-cst source-index
+                                                                 cst)))))
     (sort-diagnostics diagnostics)))

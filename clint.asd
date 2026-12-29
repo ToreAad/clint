@@ -7,13 +7,22 @@
                (:file "src/analyzer-parse")
                (:file "src/analyzer-rules")
                (:file "src/analyzer-nesting")
+               (:file "src/analyzer-coalton")
                (:file "src/analyzer-definitions")
                (:file "src/analyzer")))
+
+(asdf:defsystem "clint/formatter"
+  :version "0.1.0"
+  :serial t
+  :components ((:file "src/formatter-package")
+               (:file "src/formatter-scan")
+               (:file "src/formatter-indent")
+               (:file "src/formatter")))
 
 (asdf:defsystem "clint"
   :version "0.1.0"
   :serial t
-  :depends-on ("clint/analyzer")
+  :depends-on ("clint/analyzer" "clint/formatter")
   :in-order-to ((asdf:test-op (asdf:test-op "clint/tests")))
   :components ((:file "src/package")
                (:file "src/cli-json")
@@ -22,6 +31,7 @@
                (:file "src/cli-scopes")
                (:file "src/cli-report")
                (:file "src/cli-baseline")
+               (:file "src/cli-format")
                (:file "src/cli")
                (:file "src/main")))
 

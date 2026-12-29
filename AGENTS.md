@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-`src/` contains the Common Lisp systems and entrypoints: `package.lisp` and `main.lisp` for the CLI, `analyzer*.lisp` for analyzer scaffolding, and `debug*.lisp` for the debug profile. `tests/` holds the FiveAM suite plus fixture files under `tests/fixtures/{clean,findings,parse-errors}`. `docs/analyzer-contract.md` is the locked analyzer contract; treat changes there as deliberate API changes. Root scripts such as `run.lisp`, `dev.lisp`, `test.lisp`, `build.lisp`, and `build-debug.lisp` are the main execution entrypoints. Planned and finished work is tracked as one org file per item in `backlog/`, indexed by epic in `backlog/README.org`.
+`src/` contains the Common Lisp systems and entrypoints: `package.lisp` and `main.lisp` for the CLI, `analyzer*.lisp` for analyzer scaffolding (`analyzer-coalton.lisp` holds the Coalton dialect), `formatter*.lisp` for the Coalton formatter behind `clint format`, and `debug*.lisp` for the debug profile. `tests/` holds the FiveAM suite plus fixture files under `tests/fixtures/{clean,findings,parse-errors,coalton}`. `docs/analyzer-contract.md` is the locked analyzer contract; treat changes there as deliberate API changes. Root scripts such as `run.lisp`, `dev.lisp`, `test.lisp`, `build.lisp`, and `build-debug.lisp` are the main execution entrypoints. Planned and finished work is tracked as one org file per item in `backlog/`, indexed by epic in `backlog/README.org`.
 
 ## Build, Test, and Development Commands
 This repository is Windows-first and uses PowerShell, Qlot, SBCL, and `go-task`.

@@ -34,6 +34,26 @@
   failure-type
   definitions)
 
+(defvar *dialect* :lisp
+  "The language of the form being analyzed: :LISP or :COALTON. ANALYZE-FILE
+binds it for the file (a .coal file is Coalton throughout), each analysis
+unit binds it for its form, and the walks rebind it where one language is
+written inside the other. See src/analyzer-coalton.lisp.")
+
+(defstruct analysis-unit
+  "One form the rules treat as a unit, with its dialect: a top-level Lisp
+form, or one of the forms inside a COALTON-TOPLEVEL block."
+  cst
+  dialect)
+
+(defmacro with-analysis-unit ((cst unit) &body body)
+  "Run BODY with CST bound to UNIT's form, in UNIT's dialect."
+  (let ((unit-var (gensym "UNIT")))
+    `(let* ((,unit-var ,unit)
+            (,cst (analysis-unit-cst ,unit-var))
+            (*dialect* (analysis-unit-dialect ,unit-var)))
+       ,@body)))
+
 (defstruct (source-index
             (:constructor %make-source-index (content line-starts)))
   content

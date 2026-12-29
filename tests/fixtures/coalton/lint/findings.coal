@@ -1,0 +1,17 @@
+(package clint-fixtures/coalton-findings
+  (import coalton-prelude)
+  (export classify))
+
+(declare classify (Optional Integer -> Integer -> String))
+(define (classify value limit)
+  "Nested too deeply, with one inline call chain."
+  (match value
+    ((None) "none")
+    ((Some x)
+     (if (> x limit)
+         (with-scaled x
+           (fn (y)
+             (match (compare y limit)
+               ((GT) (describe (scale (shift (clamp y)))))
+               (_ "small"))))
+         "ok"))))

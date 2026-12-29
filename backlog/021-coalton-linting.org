@@ -1,0 +1,87 @@
+#+TITLE: 021 Lint Coalton as Coalton
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Lint and format Coalton
+:DEPENDS: 016 017 020
+:CREATED: [2026-12-29 Tue]
+:END:
+
+* Goal
+The five rules work on Coalton code, in standalone =.coal= files and inside
+=coalton-toplevel= blocks of Lisp files, with findings named after the
+=define= they are in.
+
+* Scope
+- Discover =*.coal= files next to =*.lisp= and =*.asd=.
+- Read Coalton as a second dialect of the forms the reader already reads: a
+  =.coal= file throughout, =coalton-toplevel= and =coalton= forms in Lisp,
+  and Lisp again inside =lisp= and =lisp-toplevel=.
+- Make each =define= (and each =define-instance= method) a definition for
+  attribution, =definition-length= and the per-definition =nesting-depth=
+  report.
+- Walk expressions only: patterns, parameters, binding names, binds and
+  types are not calls.
+- Give =duplicate-definition= Coalton definers and the =.coal= =package=
+  form.
+
+* Acceptance criteria
+- A deep =match= in a =.coal= file is reported once per severity, names its
+  =define=, and its path has no pattern in it.
+- A file of well-formed Coalton with nested types, patterns, =let= bindings
+  and =do= binds has no findings, as a =.coal= file and as a block.
+- A =coalton= form in a =defun=, a =lisp= body in a =define= and an instance
+  method are each analyzed in their own dialect and named.
+- Duplicate Coalton values, types and classes are reported across blocks and
+  =.coal= files; instance methods and a same-named =defun= are not.
+
+* Evidence
+- 2026-12-29, before, on the Coalton repository at nixpkgs' 20260101
+  snapshot (=library=, =examples=) plus learn-coalton's =src=, default
+  profile: 312 findings, 22 definitions with findings. Every
+  =coalton-toplevel= block was one top-level form, so a block got at most
+  one =nesting-depth= warning and error, no finding inside it had a
+  =definition_name=, and =.coal= files were not discovered.
+
+* Results
+- New =src/analyzer-coalton.lisp=: the dialect (=*dialect*=, bound per file
+  by =analyze-file=, per analysis unit, and rebound by both walks where one
+  language sits inside the other), analysis units, Coalton definitions,
+  expression children, nesting weights, call recognition and dense-branch.
+  The Lisp rules call into it at seven dispatch points and are otherwise
+  unchanged; all 575 earlier checks pass untouched.
+- Decision: Coalton is a dialect switch inside the existing rules, not a
+  second analyzer. The rules, thresholds, profiles, config keys, rule ids,
+  output and baselines are shared, so nothing in the CLI or the JSON
+  contract changes apart from =*.coal= discovery.
+- Decision: Coalton definition records get namespaces of their own
+  (=coalton value=, =coalton type=, =coalton class=). A =define= and a
+  =defun= of one name are not reported: that is common where Lisp wraps
+  Coalton, and the Coalton compiler has its own redefinition checks.
+- Decision: in Coalton both =dense-branch= and =inline-call-chain= walk
+  expression positions only. The Lisp walk still visits binding pairs and
+  clause keys (a known source of false positives, left for a later item).
+- Measured after, same input: 320 findings, 191 definitions with findings.
+  =inline-call-chain= fell from 127 to 72 (types and binds no longer count),
+  =definition-length= rose from 15 to 38 and =dense-branch= from 8 to 33
+  (=define= and =match= are now seen), =duplicate-definition= from 1 to 19:
+  18 are =library/big-float/impl-default.lisp= against =impl-sbcl.lisp=,
+  two implementations of one interface chosen by the system definition.
+- Docs: docs/analyzer-contract.md, new section "Coalton"; README, new
+  section "Coalton".
+- Tests: =analyzer-reads-coal-files-as-coalton=,
+  =analyzer-does-not-take-coalton-types-patterns-or-binds-for-calls=,
+  =analyzer-reads-coalton-declarations-as-lisp-calls-outside-coalton=,
+  =analyzer-switches-dialect-between-lisp-and-coalton=,
+  =analyzer-measures-coalton-definition-length=,
+  =main-reports-duplicate-coalton-definitions=,
+  =main-discovers-coal-files-in-directories=. Fixtures in
+  =tests/fixtures/coalton/{lint,duplicates}=.
+  Paths =src/analyzer-coalton.lisp=, =src/analyzer-rules.lisp=,
+  =src/analyzer-nesting.lisp=, =src/analyzer-definitions.lisp=, recorded
+  2026-12-29.
+
+* Open
+- Coalton-specific rules (a top-level =define= without a =declare=, the
+  naming rules of the Coalton style guide) are not part of this item.
+- Path labels and names are downcased by the reader: =Some= prints as
+  =some=.

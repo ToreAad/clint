@@ -1801,6 +1801,250 @@
   (signals error
     (clint/analyzer:analyze-file "tests/fixtures/missing-file.lisp")))
 
+;;; Coalton (backlog 021, 022)
+
+(defun analyze-fixture (relative-path)
+  (clint/analyzer:analysis-result-diagnostics
+   (clint/analyzer:analyze-file (fixture-path relative-path))))
+
+(defun diagnostic-rule-ids (diagnostics)
+  (mapcar #'clint/analyzer:analysis-diagnostic-rule-id diagnostics))
+
+(defun diagnostic-definition-names (rule-id diagnostics)
+  (mapcar #'clint/analyzer:analysis-diagnostic-definition-name
+          (diagnostics-for-rule rule-id diagnostics)))
+
+(test analyzer-reads-coal-files-as-coalton
+  (let* ((diagnostics (analyze-fixture "coalton/lint/findings.coal"))
+         (nesting (diagnostics-for-rule "nesting-depth" diagnostics)))
+    (is (equal '("nesting-depth" "inline-call-chain" "nesting-depth")
+               (diagnostic-rule-ids diagnostics)))
+    (is (equal '(:warning :error)
+               (mapcar #'clint/analyzer:analysis-diagnostic-severity nesting)))
+    (is (every (lambda (diagnostic)
+                 (equal "classify"
+                        (clint/analyzer:analysis-diagnostic-definition-name
+                         diagnostic)))
+               diagnostics))
+    ;; Patterns such as (Some x) and (GT) are not levels of the path.
+    (is (search "match > if > with-scaled > fn > match > describe > scale > shift > clamp"
+                (clint/analyzer:analysis-diagnostic-explanation (first nesting))))
+    (is (search "give the inner FN a name"
+                (clint/analyzer:analysis-diagnostic-suggestion (first nesting))))
+    (is (equal '(:depth 4)
+               (clint/analyzer:analysis-diagnostic-measured
+                (find-diagnostic "inline-call-chain" diagnostics))))))
+
+(test analyzer-does-not-take-coalton-types-patterns-or-binds-for-calls
+  (is (null (analyze-fixture "coalton/lint/clean.coal")))
+  (is (null (analyze-fixture "coalton/lint/clean-block.lisp"))))
+
+(test analyzer-reads-coalton-declarations-as-lisp-calls-outside-coalton
+  ;; The same type declaration at Lisp top level is a call chain: what keeps
+  ;; lint/clean-block.lisp clean is the COALTON-TOPLEVEL block around it.
+  (uiop:with-temporary-file (:pathname path :type "lisp" :stream stream)
+    (write-line "(declare total (List (Optional (Tuple Integer (List Shape))) -> Integer))"
+                stream)
+    (finish-output stream)
+    :close-stream
+    (is (equal '("inline-call-chain")
+               (diagnostic-rule-ids
+                (clint/analyzer:analysis-result-diagnostics
+                 (clint/analyzer:analyze-file path)))))))
+
+(test analyzer-switches-dialect-between-lisp-and-coalton
+  (let ((diagnostics (analyze-fixture "coalton/lint/mixed.lisp")))
+    (is (equal '("inline-call-chain" "nesting-depth" "dense-branch")
+               (diagnostic-rule-ids diagnostics)))
+    ;; A COALTON form in a DEFUN, the LISP body of a DEFINE, and a method of
+    ;; a DEFINE-INSTANCE each name their own definition.
+    (is (equal '("lisp-side")
+               (diagnostic-definition-names "inline-call-chain" diagnostics)))
+    (is (equal '("to-lisp")
+               (diagnostic-definition-names "nesting-depth" diagnostics)))
+    (is (equal '("==")
+               (diagnostic-definition-names "dense-branch" diagnostics)))
+    ;; Inside (lisp ...) the Lisp rules count: DOLIST's (item (list n)) is a
+    ;; binding, not a level.
+    (is (search "if > dolist > when > unless > print > list > abs"
+                (clint/analyzer:analysis-diagnostic-explanation
+                 (find-diagnostic "nesting-depth" diagnostics))))))
+
+(test analyzer-measures-coalton-definition-length
+  (let* ((result (clint/analyzer:analyze-file
+                  (fixture-path "coalton/lint/mixed.lisp")
+                  :definition-length-warning-threshold 5
+                  :definition-length-error-threshold 12))
+         (lengths (diagnostics-for-rule
+                   "definition-length"
+                   (clint/analyzer:analysis-result-diagnostics result))))
+    (is (equal '("to-lisp" "==")
+               (mapcar #'clint/analyzer:analysis-diagnostic-definition-name
+                       lengths)))
+    (is (equal '(:warning :error)
+               (mapcar #'clint/analyzer:analysis-diagnostic-severity lengths)))))
+
+(test main-reports-duplicate-coalton-definitions
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format" "json" (fixture-path "coalton/duplicates")))
+    (declare (ignore stderr))
+    (is (= 1 exit-code))
+    ;; Instance methods, a Lisp DEFUN of the same name and a .coal file with
+    ;; another package are not duplicates.
+    (is (equal '("coalton type clint-fixtures/coalton-duplicates::shape"
+                 "coalton value clint-fixtures/coalton-duplicates::area"
+                 "coalton class clint-fixtures/coalton-duplicates::sized"
+                 "coalton value clint-fixtures/coalton-shared::answer")
+               (mapcar (lambda (message)
+                         (subseq message 0 (search " is defined" message)))
+                       (duplicate-messages stdout))))))
+
+(test main-discovers-coal-files-in-directories
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--format" "json" (fixture-path "coalton/lint")))
+    (declare (ignore exit-code stderr))
+    (is (member (fixture-namestring "coalton/lint/findings.coal")
+                (json-output-paths stdout)
+                :test #'string=))))
+
+(defun fixture-text (relative-path)
+  (uiop:read-file-string (fixture-path relative-path)))
+
+(defun format-fixture (relative-path)
+  (clint/formatter:format-source
+   (fixture-text relative-path)
+   :coalton-file-p (clint/formatter:coalton-source-path-p relative-path)))
+
+(test formatter-reindents-coalton-in-lisp-files
+  (multiple-value-bind (formatted changedp)
+      (format-fixture "coalton/format/unformatted.lisp")
+    (is-true changedp)
+    (is (string= (fixture-text "coalton/format/formatted.lisp") formatted))
+    ;; Lisp outside the blocks, trailing spaces included, is not touched.
+    (is (search (format nil ";; Lisp is left exactly as written,   ~%(defun   untouched (a)~%      (list a~%  a))~%")
+                formatted))
+    ;; Neither is a backquoted template.
+    (is (search (format nil "`(coalton-toplevel~%(define ,name 1)))") formatted))))
+
+(test formatter-reindents-coal-files
+  (multiple-value-bind (formatted changedp)
+      (format-fixture "coalton/format/unformatted.coal")
+    (is-true changedp)
+    (is (string= (fixture-text "coalton/format/formatted.coal") formatted))))
+
+(test formatter-is-idempotent
+  (dolist (fixture '("coalton/format/formatted.lisp"
+                     "coalton/format/formatted.coal"
+                     "coalton/lint/clean.coal"
+                     "coalton/lint/mixed.lisp"))
+    (multiple-value-bind (formatted changedp) (format-fixture fixture)
+      (is-false changedp)
+      (is (string= (fixture-text fixture) formatted)))))
+
+(test formatter-keeps-strings-comments-and-line-endings
+  (flet ((crlf (text)
+           (with-output-to-string (stream)
+             (loop for character across text
+                   do (when (char= character #\Newline)
+                        (write-char #\Return stream))
+                      (write-char character stream)))))
+    (is (string= (crlf (fixture-text "coalton/format/formatted.coal"))
+                 (clint/formatter:format-source
+                  (crlf (fixture-text "coalton/format/unformatted.coal"))
+                  :coalton-file-p t))))
+  ;; Lines inside a string or a #| comment are data, even when they look
+  ;; like code or end in spaces.
+  (let ((text (format nil "(define text~%\"first  ~%   (second~%\")~%#|~%   (a~%|#~%")))
+    (is (string= (format nil "(define text~%  \"first  ~%   (second~%\")~%#|~%   (a~%|#~%")
+                 (clint/formatter:format-source text :coalton-file-p t))))
+  ;; A file without a final newline gets one.
+  (is (string= (format nil "(define x 1)~%")
+               (clint/formatter:format-source "(define x 1)" :coalton-file-p t))))
+
+(test formatter-reads-characters-and-escaped-symbols-as-atoms
+  (is (string= (format nil "(define (f x)~%  (g #\\( |a (b| \"(\" ; (~%     x))~%")
+               (clint/formatter:format-source
+                (format nil "(define (f x)~%(g #\\( |a (b| \"(\" ; (~%x))~%")
+                :coalton-file-p t))))
+
+(test formatter-rejects-unbalanced-source
+  (signals clint/formatter:format-error
+    (format-fixture "coalton/format/unbalanced.coal"))
+  (handler-case (format-fixture "coalton/format/unbalanced.coal")
+    (clint/formatter:format-error (condition)
+      (is (= 2 (clint/formatter:format-error-line condition)))
+      (is (= 3 (clint/formatter:format-error-column condition)))))
+  (signals clint/formatter:format-error
+    (clint/formatter:format-source "(define x 1))" :coalton-file-p t)))
+
+(defun call-with-fixture-copy (relative-path function)
+  "Call FUNCTION with the path of a temporary copy of a fixture."
+  (uiop:with-temporary-file (:pathname path
+                             :type (pathname-type relative-path)
+                             :stream stream)
+    (write-string (fixture-text relative-path) stream)
+    (finish-output stream)
+    :close-stream
+    (funcall function path)))
+
+(test main-format-check-reports-without-writing
+  (call-with-fixture-copy
+   "coalton/format/unformatted.coal"
+   (lambda (path)
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-main-captured (list "format" "--check" path))
+       (is (= 1 exit-code))
+       (is (search "would reformat " stdout))
+       (is (search "1 file would be reformatted, 0 unchanged" stderr))
+       (is (string= (fixture-text "coalton/format/unformatted.coal")
+                    (uiop:read-file-string path)))))))
+
+(test main-format-rewrites-files-in-place
+  (call-with-fixture-copy
+   "coalton/format/unformatted.lisp"
+   (lambda (path)
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-main-captured (list "format" path))
+       (is (= 0 exit-code))
+       (is (search "reformatted " stdout))
+       (is (search "1 file reformatted, 0 unchanged" stderr)))
+     (is (string= (fixture-text "coalton/format/formatted.lisp")
+                  (uiop:read-file-string path)))
+     (multiple-value-bind (exit-code stdout stderr)
+         (run-main-captured (list "format" "--check" path))
+       (is (= 0 exit-code))
+       (is (string= "" stdout))
+       (is (search "0 files would be reformatted, 1 unchanged" stderr))))))
+
+(test main-format-reports-files-it-cannot-format
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "format" "--check"
+             (fixture-path "coalton/format/unbalanced.coal")
+             (fixture-path "coalton/format/formatted.coal")))
+    (is (= 1 exit-code))
+    (is (string= "" stdout))
+    (is (search "unbalanced.coal:2:3: error: cannot format: this ( is never closed"
+                stderr))
+    (is (search "0 files would be reformatted, 1 unchanged, 1 could not be formatted"
+                stderr))))
+
+(test main-format-rejects-lint-options
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "format" "--summary" (fixture-path "coalton/format")))
+    (declare (ignore stdout))
+    (is (= 2 exit-code))
+    (is (search "format takes paths" stderr)))
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "--check" (fixture-path "coalton/format/formatted.coal")))
+    (declare (ignore stdout))
+    (is (= 2 exit-code))
+    (is (search "--check only applies to the format command" stderr))))
+
 (test fixture-layout
   (is (probe-file (fixture-path "clean/minimal.lisp")))
   (is (probe-file (fixture-path "config/explicit/definition-length-30.json")))
@@ -1837,7 +2081,16 @@
   (is (probe-file (fixture-path "findings/nested-example.lisp")))
   (is (probe-file (fixture-path "findings/overlapping-rules.lisp")))
   (is (probe-file (fixture-path "parse-errors/unbalanced.lisp")))
-  (is (probe-file (fixture-path "parse-errors/partial-then-broken.lisp"))))
+  (is (probe-file (fixture-path "parse-errors/partial-then-broken.lisp")))
+  (is (probe-file (fixture-path "coalton/lint/clean.coal")))
+  (is (probe-file (fixture-path "coalton/lint/findings.coal")))
+  (is (probe-file (fixture-path "coalton/lint/mixed.lisp")))
+  (is (probe-file (fixture-path "coalton/duplicates/blocks.lisp")))
+  (is (probe-file (fixture-path "coalton/format/unformatted.lisp")))
+  (is (probe-file (fixture-path "coalton/format/formatted.lisp")))
+  (is (probe-file (fixture-path "coalton/format/unformatted.coal")))
+  (is (probe-file (fixture-path "coalton/format/formatted.coal")))
+  (is (probe-file (fixture-path "coalton/format/unbalanced.coal"))))
 
 (defun run-tests ()
   (let ((results (run 'clint-suite)))

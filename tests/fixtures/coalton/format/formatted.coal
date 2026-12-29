@@ -1,0 +1,13 @@
+(package clint-fixtures/coalton-format
+  (import
+    coalton-prelude)
+  (export
+    fact))
+
+(declare fact (Integer -> Integer))
+(define (fact n)
+  "Compute the factorial."
+  (match n
+    (0 1)
+    (_ (* n
+          (fact (- n 1))))))
