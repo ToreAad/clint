@@ -23,12 +23,18 @@ character of an atom after its prefixes; END is just past the last character."
   end
   (children '()))
 
+(defun node-text (text node)
+  "NODE as written, without the reader prefixes before it."
+  (subseq text (node-open node) (node-end node)))
+
 (defstruct scan
   text
   (position 0)
   ;; (start . end) of every string, block comment and atom that spans lines:
   ;; the lines inside them are not the formatter's to change.
-  (protected '()))
+  (protected '())
+  ;; Where each ; comment starts.
+  (comments '()))
 
 (defun whitespace-char-p (character)
   (member character '(#\Space #\Tab #\Newline #\Return #\Page)))
@@ -65,6 +71,7 @@ character of an atom after its prefixes; END is just past the last character."
       (push (cons start end) (scan-protected scan)))))
 
 (defun skip-line-comment (scan)
+  (push (scan-position scan) (scan-comments scan))
   (let ((newline (position #\Newline (scan-text scan)
                            :start (scan-position scan))))
     (setf (scan-position scan)
@@ -204,8 +211,10 @@ up to the end of the text at top level."
     (nreverse elements)))
 
 (defun scan-source (text)
-  "The top-level nodes of TEXT, and its protected ranges in source order."
+  "The top-level nodes of TEXT, its protected ranges in source order, and where
+its ; comments start."
   (let* ((scan (make-scan :text text))
          (nodes (scan-elements scan)))
     (values nodes
-            (sort (scan-protected scan) #'< :key #'car))))
+            (sort (scan-protected scan) #'< :key #'car)
+            (scan-comments scan))))

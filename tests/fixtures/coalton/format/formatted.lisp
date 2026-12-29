@@ -1,9 +1,9 @@
 (in-package #:clint-fixtures/coalton-format)
 
-;; Lisp is left exactly as written,   
-(defun   untouched (a)
-      (list a
-  a))
+;; Lisp is formatted as Lisp,
+(defun   reindented (a)
+  (list a
+        a))
 
 (defun expression ()
   (coalton

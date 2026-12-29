@@ -163,3 +163,18 @@ Improve =clint= based on the concrete usability feedback captured in =clint-feed
 | 033 | [[file:033-inline-suppressions.org][Suppress a finding from the source]]                                        | TODO   |
 | 034 | [[file:034-cli-small-defects.org][Fix small CLI and config defects]]                                            | DONE   |
 | 035 | [[file:035-branch-and-chain-coverage.org][Widen dense-branch and inline-call-chain coverage]]                   | DONE   |
+
+* Format Common Lisp
+:PROPERTIES:
+:STATUS: DONE
+:CREATED: [2026-12-30 Wed]
+:END:
+
+** Context
+- =clint format= reindented only Coalton and left Lisp as written. It should
+  format ordinary Common Lisp too, the way Emacs with SLY does.
+
+** Items
+| #   | Item                                                  | Status |
+|-----+-------------------------------------------------------+--------|
+| 036 | [[file:036-lisp-formatting.org][Format Common Lisp]] | DONE   |

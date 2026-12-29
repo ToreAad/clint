@@ -17,6 +17,9 @@
   :components ((:file "src/formatter-package")
                (:file "src/formatter-scan")
                (:file "src/formatter-indent")
+               (:file "src/formatter-lisp-specs")
+               (:file "src/formatter-lisp")
+               (:file "src/formatter-walk")
                (:file "src/formatter")))
 
 (asdf:defsystem "clint"

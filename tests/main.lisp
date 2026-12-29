@@ -2124,11 +2124,132 @@
       (format-fixture "coalton/format/unformatted.lisp")
     (is-true changedp)
     (is (string= (fixture-text "coalton/format/formatted.lisp") formatted))
-    ;; Lisp outside the blocks, trailing spaces included, is not touched.
-    (is (search (format nil ";; Lisp is left exactly as written,   ~%(defun   untouched (a)~%      (list a~%  a))~%")
+    ;; Lisp outside the blocks is formatted as Lisp; spaces inside a line stay.
+    (is (search (format nil ";; Lisp is formatted as Lisp,~%(defun   reindented (a)~%  (list a~%        a))~%")
                 formatted))
-    ;; Neither is a backquoted template.
+    ;; A backquoted Coalton template is not touched.
     (is (search (format nil "`(coalton-toplevel~%(define ,name 1)))") formatted))))
+
+(defun format-lisp-lines (&rest lines)
+  "The lines of the Lisp source LINES, formatted."
+  (uiop:split-string
+   (string-right-trim '(#\Newline)
+                      (clint/formatter:format-source
+                       (format nil "~{~A~%~}" lines)))
+   :separator '(#\Newline)))
+
+(defun lisp-lines-kept-p (&rest lines)
+  (equal lines (apply #'format-lisp-lines lines)))
+
+(test formatter-reindents-lisp
+  (multiple-value-bind (formatted changedp)
+      (format-fixture "format/unformatted.lisp")
+    (is-true changedp)
+    (is (string= (fixture-text "format/formatted.lisp") formatted))))
+
+(test formatter-learns-macros-from-the-file
+  ;; &BODY says where the body starts; a function is always a call.
+  (is (equal '("(defmacro twice (n &body body) (list n body))"
+               "(twice 1"
+               "  (foo))")
+             (format-lisp-lines
+              "(defmacro twice (n &body body) (list n body))"
+              "(twice 1"
+              "       (foo))")))
+  (is (equal '("(defun twice (n body) (list n body))"
+               "(twice 1"
+               "       (foo))")
+             (format-lisp-lines
+              "(defun twice (n body) (list n body))"
+              "(twice 1"
+              "  (foo))"))))
+
+(test formatter-keeps-body-lines-of-unknown-operators
+  (is (lisp-lines-kept-p "(my-macro (a)" "  (foo))"))
+  (is (lisp-lines-kept-p "(with-foo" "  (let ((a 1))" "    (print a)))"))
+  (is (equal '("(my-function a" "             b)")
+             (format-lisp-lines "(my-function a" "    b)")))
+  ;; LIST is known to be a function.
+  (is (equal '("(list a" "      b)")
+             (format-lisp-lines "(list a" "  b)"))))
+
+(test formatter-keeps-either-of-two-common-layouts
+  (is (lisp-lines-kept-p "(cond (a (foo)" "         (bar)))"))
+  (is (lisp-lines-kept-p "(case x" "  (a (foo)" "   (bar)))"))
+  (is (lisp-lines-kept-p "(case x" "  (a (foo)" "     (bar)))"))
+  (is (lisp-lines-kept-p "(loop while x do" "  (foo)" "  (bar))"))
+  (is (lisp-lines-kept-p "(loop while x do" "        (foo)" "        (bar))"))
+  (is (lisp-lines-kept-p "(make-foo a :b 1" "          :c 2)"))
+  (is (lisp-lines-kept-p "(make-foo a :b 1" "            :c 2)"))
+  (is (lisp-lines-kept-p "(:div :class 1" " (:p 2))")))
+
+(test formatter-indents-by-configured-specs
+  (flet ((formatted (value &rest lines)
+           (clint/formatter:format-source
+            (format nil "~{~A~%~}" lines)
+            :operator-specs
+            (list (list "my-form"
+                        (clint/formatter:parse-operator-spec value))))))
+    (is (string= (format nil "(my-form a~%    b~%  c)~%")
+                 (formatted 2 "(my-form a" "b" "c)")))
+    (is (string= (format nil "(my-form a~%    b~%  c)~%")
+                 (formatted "(4 4 &body)" "(my-form a" "b" "c)")))
+    (is (string= (format nil "(my-form a (b)~%  c)~%")
+                 (formatted "defun" "(my-form a (b)" "c)"))))
+  (dolist (value (list "" "(4 &body 2)" "(4 (2 2))" "(4 x)" "(4" "()"
+                       "no-such-operator" -1 t))
+    (signals clint/formatter:spec-error
+      (clint/formatter:parse-operator-spec value))))
+
+(test formatter-keeps-escaped-spaces-at-line-ends
+  ;; #\ followed by a space is a character; without the space it would be a
+  ;; newline.
+  (is (lisp-lines-kept-p "(list #\\ " "      1)"))
+  (is (equal '("(list #\\ " "      1)")
+             (format-lisp-lines "(list #\\    " "      1)"))))
+
+(test formatter-moves-continued-comments-together
+  (is (equal '("(foo a ; one" "       ; two" "     b)")
+             (format-lisp-lines "(foo a ; one" "       ; two" "b)")))
+  (is (equal '("(progn" "  (foo) ; one" "        ; two" "  (bar))")
+             (format-lisp-lines "(progn" "(foo) ; one" "      ; two" "(bar))"))))
+
+(test formatter-handles-features-and-quoted-data
+  (is (equal '("(defun foo (x)" "  #+sbcl" "  (bar x)" "  #-sbcl (baz x))")
+             (format-lisp-lines
+              "(defun foo (x)" "#+sbcl" "(bar x)" "#-sbcl (baz x))")))
+  (is (equal '("'(when a" "  b)" "'(a" "  b)")
+             (format-lisp-lines "'(when a" "b)" "'(a" "   b)"))))
+
+(test main-format-reads-indentation-from-config
+  ;; The config of a directory above the current one counts too.
+  (let ((clint::*config-current-directory-override*
+          (fixture-path "format/project/src/")))
+    (multiple-value-bind (exit-code stdout)
+        (run-main-captured
+         (list "format" "--check"
+               (fixture-path "format/project/src/deflike.lisp")))
+      (is (= 0 exit-code))
+      (is (string= "" stdout))))
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-main-captured
+       (list "format" "--check"
+             "--config" (fixture-path "config/invalid/indentation.json")
+             (fixture-path "format/formatted.lisp")))
+    (declare (ignore stdout))
+    (is (= 2 exit-code))
+    (is (search "indentation.my-form" stderr))))
+
+(test main-format-reports-files-that-are-not-utf-8
+  (uiop:with-temporary-file (:pathname path :type "lisp")
+    (with-open-file (stream path :direction :output :if-exists :supersede
+                                 :element-type '(unsigned-byte 8))
+      (write-sequence #(40 97 32 34 229 34 41 10) stream))
+    (multiple-value-bind (exit-code stdout stderr)
+        (run-main-captured (list "format" path))
+      (declare (ignore stdout))
+      (is (= 1 exit-code))
+      (is (search "the file is not UTF-8" stderr)))))
 
 (test formatter-reindents-coal-files
   (multiple-value-bind (formatted changedp)
@@ -2137,7 +2258,8 @@
     (is (string= (fixture-text "coalton/format/formatted.coal") formatted))))
 
 (test formatter-is-idempotent
-  (dolist (fixture '("coalton/format/formatted.lisp"
+  (dolist (fixture '("format/formatted.lisp"
+                     "coalton/format/formatted.lisp"
                      "coalton/format/formatted.coal"
                      "coalton/lint/clean.coal"
                      "coalton/lint/mixed.lisp"))

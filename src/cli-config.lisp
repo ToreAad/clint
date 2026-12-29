@@ -28,6 +28,9 @@
   (max-inline-call-depth clint/analyzer:+default-max-inline-call-depth+)
   (duplicate-definition-enabled t)
   (definers '())
+  ;; (name spec) for the operators under "indentation"; see
+  ;; clint/formatter:parse-operator-spec.
+  (operator-specs '())
   (overrides '()))
 
 (defstruct cli-arguments
@@ -131,6 +134,18 @@
 (defun project-config-path ()
   (merge-pathnames *project-config-file-name*
                    (current-config-directory)))
+
+(defun nearest-project-config-path ()
+  "The project config of the current directory or of the nearest directory
+above it, or NIL. An editor runs the formatter in the directory of the file."
+  (loop for directory = (uiop:ensure-absolute-pathname
+                         (current-config-directory) #'uiop:getcwd)
+          then parent
+        for parent = (uiop:pathname-parent-directory-pathname directory)
+        for path = (merge-pathnames *project-config-file-name* directory)
+        when (probe-file path)
+          return path
+        until (equal directory parent)))
 
 (defun user-config-directory ()
   "Where the user's clint/config.json lives: %APPDATA% where it is set
@@ -449,7 +464,7 @@
     (usage-error "--check only applies to the format command"))
   (when (and (cli-arguments-format-requested-p result)
              (cli-arguments-lint-only-options-p result))
-    (usage-error "format takes paths, --check, --include, --exclude and --git-tracked only")))
+    (usage-error "format takes paths, --check, --include, --exclude, --git-tracked and --config only")))
 
 (defun validate-cli-arguments (result)
   (validate-format-arguments result)
@@ -644,6 +659,30 @@
                 (merge-rule-config settings (car entry) (cdr entry)))
               (json-object-entries rules-object))))))
 
+(defun parse-indentation-entry (entry description)
+  "(name spec) for ENTRY, an operator name and its value under
+\"indentation\"."
+  (handler-case
+      (list (string-downcase (car entry))
+            (clint/formatter:parse-operator-spec (cdr entry)))
+    (clint/formatter:spec-error (condition)
+      (usage-error "~A.indentation.~A: ~A" description (car entry)
+                   (clint/formatter:spec-error-message condition)))))
+
+(defun maybe-merge-config-indentation (settings object description)
+  "\"indentation\": {\"my-macro\": 1, \"my-defun\": \"defun\"}. Entries of a later
+config file come first, so they win."
+  (multiple-value-bind (indentation presentp)
+      (json-object-value object "indentation")
+    (when presentp
+      (unless (json-object-p indentation)
+        (usage-error "~A.indentation must be a JSON object" description))
+      (setf (cli-settings-operator-specs settings)
+            (append (mapcar (lambda (entry)
+                              (parse-indentation-entry entry description))
+                            (json-object-entries indentation))
+                    (cli-settings-operator-specs settings))))))
+
 (defun merge-config-object-into-settings (settings value description
                                           &optional base-directory)
   "Merge config file VALUE into SETTINGS. Path-scoped \"overrides\" are kept
@@ -651,12 +690,14 @@ in SETTINGS, with BASE-DIRECTORY (the config file's directory) for their
 globs; see src/cli-scopes.lisp."
   (let ((object (ensure-json-object-with-keys value
                                               '("format" "fail_on" "profile"
-                                                "rules" "overrides")
+                                                "rules" "overrides"
+                                                "indentation")
                                               description)))
     (maybe-merge-config-format settings object description)
     (maybe-merge-config-fail-on settings object description)
     (maybe-merge-config-profile settings object description)
     (maybe-merge-config-rules settings object description)
+    (maybe-merge-config-indentation settings object description)
     (maybe-merge-config-overrides settings object description base-directory)
     settings))
 
@@ -731,17 +772,18 @@ SETTINGS-FOR-PATH."
   (apply-cli-overrides (copy-cli-settings (resolve-config-settings cli-arguments))
                        cli-arguments))
 
-(defun resolve-config-settings (cli-arguments)
+(defun resolve-config-settings (cli-arguments
+                                &key (project-config (project-config-path)))
   "Built-in defaults merged with the user, project and explicit config files,
-before CLI flags."
+before CLI flags. PROJECT-CONFIG may be NIL."
   (let ((settings (make-cli-settings)))
     (apply-cli-settings-profile settings "default")
     (let ((user-config (user-config-path))
-          (project-config (project-config-path))
           (explicit-config (cli-arguments-explicit-config-path cli-arguments)))
       (when user-config
         (load-config-layer settings user-config "user config" t))
-      (load-config-layer settings project-config "project config" t)
+      (when project-config
+        (load-config-layer settings project-config "project config" t))
       (when explicit-config
         (load-config-layer settings explicit-config "explicit config" nil)))
     settings))

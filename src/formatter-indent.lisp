@@ -1,21 +1,13 @@
 (in-package #:clint/formatter)
 
-;;; Coalton indentation. The formatter changes only the whitespace at the
-;;; start and end of a line, never where a line breaks, so it cannot change
-;;; what the code means. The rules are the ones Emacs applies to the Coalton
-;;; standard library:
+;;; Lines and columns, and Coalton indentation. The rules are the ones Emacs
+;;; applies to the Coalton standard library:
 ;;;
 ;;;   (function argument      (function            (define (f x)
 ;;;             argument)      argument)             body)
 ;;;
 ;;; A list that does not start with a symbol (a binding list, a MATCH clause)
 ;;; lines up with its first element.
-
-(defparameter +coalton-root-names+ '("coalton-toplevel" "coalton")
-  "Lisp forms whose contents are Coalton.")
-
-(defparameter +lisp-escape-names+ '("lisp" "lisp-toplevel")
-  "Coalton forms whose contents are Lisp.")
 
 (defparameter +body-form-specs+
   '(("coalton-toplevel" . 0) ("progn" . 0) ("loop" . 0)
@@ -104,17 +96,28 @@ if it is an ordinary call."
   text
   line-starts
   ;; For each line, how far the formatter moved it to the right.
-  deltas)
+  deltas
+  ;; For each line, where its ; comment starts, or NIL.
+  comments
+  ;; For each line, true if it only continues the comment of the line before.
+  continuations)
 
-(defun make-layout-for (text)
+(defun make-layout-for (text comments)
   (let ((line-starts (list 0)))
     (loop for index from 0 below (length text)
           when (char= (char text index) #\Newline)
             do (push (1+ index) line-starts))
-    (let ((starts (coerce (nreverse line-starts) 'vector)))
-      (make-layout :text text
-                   :line-starts starts
-                   :deltas (make-array (length starts) :initial-element 0)))))
+    (let* ((starts (coerce (nreverse line-starts) 'vector))
+           (count (length starts))
+           (layout (make-layout
+                    :text text
+                    :line-starts starts
+                    :deltas (make-array count :initial-element 0)
+                    :comments (make-array count :initial-element nil)
+                    :continuations (make-array count :initial-element nil))))
+      (dolist (comment comments layout)
+        (setf (aref (layout-comments layout) (offset-line layout comment))
+              comment)))))
 
 (defun offset-line (layout offset)
   "The 0-based line that OFFSET is on."
@@ -144,64 +147,6 @@ if it is an ordinary call."
   "The column OFFSET is at once the lines before it have been indented."
   (+ (original-column layout offset)
      (aref (layout-deltas layout) (offset-line layout offset))))
-
-;;; Which rules govern a line
-
-(defun enclosing-list (nodes offset)
-  "The node among NODES that is a list with OFFSET inside its parentheses."
-  (find-if (lambda (node)
-             (and (eq (node-kind node) :list)
-                  (< (node-open node) offset (node-end node))))
-           nodes))
-
-(defun quoted-node-p (text node)
-  "True if NODE is written after a quote or backquote: a template or data,
-not code. The quote of #'(lambda ...) does not count."
-  (let* ((prefix (subseq text (node-start node) (node-open node)))
-         (function-quote (search "#'" prefix)))
-    (or (find #\` prefix)
-        (find #\' prefix :end function-quote)
-        (and function-quote
-             (find #\' prefix :start (+ function-quote 2))))))
-
-(defun list-rules (text node context)
-  "The rules for lines directly inside list NODE, met in CONTEXT, and the
-context of the lists inside it. Rules: :coalton indents by the rules above,
-:rigid moves a line as far as the line its list starts on, :keep changes
-nothing. Quoted and backquoted Lisp is never searched for Coalton: a macro
-template is not the formatter's to judge."
-  (let ((name (list-head-name text node)))
-    (ecase context
-      (:lisp
-       (cond ((quoted-node-p text node)
-              (values :keep :quoted))
-             ((member name +coalton-root-names+ :test #'equal)
-              (values :coalton :coalton))
-             (t
-              (values :keep :lisp))))
-      (:quoted
-       (values :keep :quoted))
-      (:coalton
-       (if (member name +lisp-escape-names+ :test #'equal)
-           (values :coalton :rigid)
-           (values :coalton :coalton)))
-      (:rigid
-       (values :rigid :rigid)))))
-
-(defun innermost-list (text nodes offset context)
-  "The innermost list around OFFSET and the rules for a line directly inside
-it; NIL and the rules for a top-level line if no list contains OFFSET."
-  (let ((innermost nil)
-        (rules (if (eq context :coalton) :top-level :keep)))
-    (loop for node = (enclosing-list nodes offset)
-          while node
-          do (multiple-value-bind (node-rules inner-context)
-                 (list-rules text node context)
-               (setf innermost node
-                     rules node-rules
-                     context inner-context
-                     nodes (node-children node))))
-    (values innermost rules)))
 
 ;;; The indentation of one line
 
@@ -264,25 +209,3 @@ stays one."
            (+ open-column 2))
           (t
            (normal-indentation layout preceding nil)))))
-
-(defun section-comment-p (text offset)
-  "True if a ;;; comment starts at OFFSET. Like Emacs, the formatter leaves
-those where they are: they head a section, often from the left margin."
-  (let ((end (+ offset 3)))
-    (and (<= end (length text))
-         (string= ";;;" text :start2 offset :end2 end))))
-
-(defun line-indentation (layout nodes offset context)
-  "The column for the line whose first character is at OFFSET, or NIL to
-leave the line alone."
-  (multiple-value-bind (node rules)
-      (innermost-list (layout-text layout) nodes offset context)
-    (if (section-comment-p (layout-text layout) offset)
-        nil
-        (ecase rules
-          (:keep nil)
-          (:top-level 0)
-          (:coalton (coalton-indentation layout node offset))
-          (:rigid (max 0 (+ (original-column layout offset)
-                            (aref (layout-deltas layout)
-                                  (offset-line layout (node-open node))))))))))

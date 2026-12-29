@@ -2,7 +2,7 @@
 
 `clint` is a readability-oriented Common Lisp analyzer for SBCL/Common Lisp source files. It reports spans that are likely worth simplifying and emits stable raw text or JSON diagnostics, plus opt-in summary views for terminal, editor, and agent workflows.
 
-It also lints and formats [Coalton](https://coalton-lang.github.io/): `.coal` files and the `coalton-toplevel` blocks of Lisp files. See [Coalton](#coalton).
+It also formats Common Lisp (see [Formatting](#formatting)), and lints and formats [Coalton](https://coalton-lang.github.io/): `.coal` files and the `coalton-toplevel` blocks of Lisp files. See [Coalton](#coalton).
 
 The locked first-release analyzer contract lives in `docs/analyzer-contract.md`.
 
@@ -73,21 +73,46 @@ src/shapes.coal:14:21: warning [nesting-depth] form is nested too deeply; consid
   hint: measured depth=6 deepest=9 locations=2; threshold warning=5 error=7
 ```
 
-### Formatting
+## Formatting
 
 ```shell
-clint format src            # reindent the Coalton code in place
+clint format src            # reindent Common Lisp and Coalton in place
 clint format --check src    # change nothing; exit 1 if a file would change
 ```
 
-`clint format` takes the same paths, `--include`, `--exclude` and `--git-tracked` as linting. It prints the files it changed (or would change) and exits `1` when `--check` finds one, or when a file has unbalanced parentheses and cannot be formatted.
+`clint format` takes the same paths, `--include`, `--exclude` and `--git-tracked` as linting, and `--config`. It prints the files it changed (or would change) and exits `1` when `--check` finds one, or when a file has unbalanced parentheses or is not UTF-8 and cannot be formatted.
 
 The formatter changes only the whitespace at the start and end of a line. It never moves a line break, so it cannot change what the code means:
 
-- Coalton lines are reindented with spaces (tabs are replaced), and trailing whitespace is removed.
-- Lisp is left exactly as written: a Lisp file without Coalton is never changed, and in a file with `coalton-toplevel` blocks only the lines inside the blocks are.
-- The lines of a multi-line string or `#| ... |#` comment, `;;;` comments, line endings (LF or CRLF), and quoted or backquoted templates such as `` `(coalton-toplevel ...) `` in a macro are kept.
-- The body of a `(lisp Type (vars) ...)` form moves with the form and keeps its shape.
+- Lines are reindented with spaces (tabs are replaced), trailing whitespace is removed, and the file ends with a newline.
+- The lines of a multi-line string or `#| ... |#` comment, `;;;` comments, and line endings (LF or CRLF) are kept. A comment that continues one after code on the line above moves with it.
+- A quoted or backquoted Coalton template such as `` `(coalton-toplevel ...) `` in a macro is kept.
+
+### Common Lisp
+
+The indentation is that of Emacs with SLIME or SLY: `let`, `flet`, `cond`, `case`, `handler-case`, `defclass`, `loop` clauses, keyword arguments and so on. clint does not load your code, so this is how it treats an operator that is not in the standard:
+
+- A macro defined in the same file with `&body` gets a body there; a function defined in the same file is indented as a call.
+- `def...`, `with-...`, `without-...` and `do-...` are taken for macros with a body. The test definers of FiveAM, Parachute and rove, and a few macros of FSet, misc-extensions and nclasses, are built in.
+- For any other operator, a line already indented by 2 is taken for a body line and kept; other lines are aligned as arguments.
+
+Where two layouts are common, clint keeps the one it finds: clause bodies under the first form of the clause or by 1, the forms after a `do` that ends its line under the `do` or by 2, keyword arguments under the first keyword or the first argument.
+
+Tell clint about your own macros under `indentation` in a config file:
+
+```json
+{
+  "indentation": {
+    "with-frames": 1,
+    "define-route": "defun",
+    "my-bind": "((&whole 6 &rest 1) 4 &body)"
+  }
+}
+```
+
+The value is the number of arguments before the body, the name of an operator to indent like, or a list spec as in Emacs's `common-lisp-indent-function` (numbers, `nil`, `&lambda`, `&body`, `&rest` and `&whole`). Names are matched without their package. `clint format` uses the `.clint.json` of the current directory or of the nearest directory above it, so an editor can run it from the directory of the file.
+
+### Coalton
 
 The indentation is the one Emacs and SLIME give the Coalton standard library:
 
@@ -103,6 +128,8 @@ The indentation is the one Emacs and SLIME give the Coalton standard library:
 ```
 
 For an operator without a rule of its own, such as one of your macros, a line already indented by 2 is taken for a body line and kept; any other line is aligned as an argument.
+
+The body of a `(lisp Type (vars) ...)` form is indented as Lisp.
 
 ## Prerequisites
 
@@ -300,7 +327,7 @@ Supported CLI controls:
 - `--enable RULE_ID`
 - `--disable RULE_ID`
 
-The `format` command (see [Coalton](#coalton)) takes paths, `--check`, `--include`, `--exclude` and `--git-tracked`:
+The `format` command (see [Formatting](#formatting)) takes paths, `--check`, `--include`, `--exclude`, `--git-tracked` and `--config`:
 
 - `clint format <path>...`
 - `clint format --check <path>...`
@@ -468,7 +495,7 @@ A config file can give parts of the tree their own settings with `overrides`, an
 - Precedence for one file: built-in defaults, then the global settings of each config layer (user, project, explicit), then every matching override in layer order and array order, then CLI flags. CLI flags such as `--profile` and `--max-nesting-depth` are the final layer and apply to every file.
 - Within an override, as in a whole file, `profile` applies first and replaces all thresholds; its `rules` then adjust them.
 - `fail_on` in an override sets the exit-code threshold for diagnostics in matching files: `"fail_on": "none"` reports findings there without failing the run.
-- `format` and the duplicate-definition `definers` apply to the whole run and are rejected inside an override, as are unknown keys, empty `paths` and blocks without settings.
+- `format`, `indentation` and the duplicate-definition `definers` apply to the whole run and are rejected inside an override, as are unknown keys, empty `paths` and blocks without settings.
 
 Without a config file, `clint --profile tests tests/` gives test code the relaxed profile directly.
 

@@ -1,0 +1,43 @@
+#+TITLE: 036 Format Common Lisp
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Format Common Lisp
+:DEPENDS: 022
+:CREATED: [2026-12-30 Wed]
+:END:
+
+* Goal
+=clint format= reindents ordinary Common Lisp, not only Coalton.
+
+* Scope
+- Indentation only, with the guarantees of 022.
+- The rules of Emacs's cl-indent as shipped with SLY.
+- =indentation= in a config file, for a project's own macros.
+
+* Acceptance criteria
+- Formatting twice gives the same text as formatting once.
+- Only whitespace at the start and end of lines changes.
+- Lint configuration and results do not change.
+
+* Results
+- =src/formatter-lisp-specs.lisp= (operator specs), =src/formatter-lisp.lisp=
+  (layout) and =src/formatter-walk.lisp= (Lisp or Coalton around a line).
+- Decision: lists are walked from the outside in and get a role from the form
+  around them. Emacs searches from the inside out and takes a LET binding
+  named =block= for a BLOCK form.
+- Decision: a macro clint cannot see is not guessed at when a line is written
+  as a body line. Emacs without a live image realigns such bodies.
+- Decision: where two layouts are common, the one found is kept.
+- Decision: =format= looks for =.clint.json= in the directories above the
+  current one too, because editors run it from the file's directory. Linting
+  still reads only the current directory's.
+- Calibration, 2026-12-30, on 771 files (139,000 lines) of 12 Common Lisp
+  projects: every file scans, every result is a fixed point, no token
+  changes, and 1,275 lines (0.9%) change. SLY's rules without a live image
+  change 32,000. The lines sampled read as mistakes in the source, or as one
+  mistake and the lines nested under it.
+
+* Open
+- No =--diff= output, and no way to exclude a region.
+- Macros defined in another file are only known through =indentation=.
+- clint's own older sources are not formatted yet.
